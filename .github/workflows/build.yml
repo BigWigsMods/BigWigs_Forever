@@ -1,0 +1,53 @@
+name: Package addon
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - '*'
+    paths-ignore:
+      - '.github/**'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    concurrency:
+        group: packager
+        queue: max
+
+    steps:
+      - name: Checkout addon
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Run luacheck
+        uses: BigWigsMods/luacheck@main
+        with:
+          args: -q
+          config: https://raw.githubusercontent.com/BigWigsMods/BigWigs/master/.luacheckrc
+
+      - name: Download common locale
+        if: always()
+        run: |
+          mkdir -p Locales
+          curl -sSf https://raw.githubusercontent.com/BigWigsMods/BigWigs/master/Locales/enUS_common.lua > Locales/enUS_common.lua
+
+      - name: Update option files
+        if: always()
+        uses: BigWigsMods/luacheck@main
+        with:
+          run_luacheck: false
+          custom_script: https://raw.githubusercontent.com/BigWigsMods/BigWigs/refs/heads/master/gen_option_values.lua
+          custom_args: BigWigs_Forever.toc
+
+      - name: Clean up common locale
+        run: rm -rf Locales
+
+      - name: Package
+        uses: BigWigsMods/packager@master
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
+          GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}

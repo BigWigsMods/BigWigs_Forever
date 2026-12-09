@@ -1,0 +1,43 @@
+## Interface: 16001
+## AllowLoadGameType: mainline
+
+## Title: BigWigs [|cffeda55fForever|r]
+## Title-zhCN: BigWigs BigWigs [|cffeda55fForever|r]
+## Title-zhTW: BigWigs BigWigs [|cffeda55fForever|r]
+## Title-deDE: BigWigs BigWigs [|cffeda55fForever|r]
+## Title-frFR: BigWigs BigWigs [|cffeda55fForever|r]
+## Title-itIT: BigWigs BigWigs [|cffeda55fForever|r]
+## Title-koKR: BigWigs BigWigs [|cffeda55fForever|r]
+## Title-ruRU: BigWigs BigWigs [|cffeda55fForever|r]
+## Title-ptBR: BigWigs BigWigs [|cffeda55fForever|r]
+## Title-esES: BigWigs BigWigs [|cffeda55fForever|r]
+## Title-esMX: BigWigs BigWigs [|cffeda55fForever|r]
+## Notes: A collection of BigWigs modules For WoW Forever.
+## Notes-zhCN: A collection of BigWigs modules For WoW Forever.
+## Notes-zhTW: A collection of BigWigs modules For WoW Forever.
+## Notes-deDE: A collection of BigWigs modules For WoW Forever.
+## Notes-frFR: A collection of BigWigs modules For WoW Forever.
+## Notes-itIT: A collection of BigWigs modules For WoW Forever.
+## Notes-koKR: A collection of BigWigs modules For WoW Forever.
+## Notes-ruRU: A collection of BigWigs modules For WoW Forever.
+## Notes-ptBR: A collection of BigWigs modules For WoW Forever.
+## Notes-esES: A collection of BigWigs modules For WoW Forever.
+## Notes-esMX: A collection of BigWigs modules For WoW Forever.
+
+## LoadOnDemand: 1
+## Dependencies: BigWigs
+## Version: @project-version@
+## IconTexture: Interface\AddOns\BigWigs\Media\Icons\minimap_legacy.tga
+
+## X-Category: Raid
+## X-License: All Rights Reserved: You are free to fork and modify on GitHub, please ask us about anything else.
+## X-Website: https://github.com/BigWigsMods/BigWigs_Forever
+## X-Curse-Project-ID: 1863778
+## X-Wago-ID: 56nbJa69
+## X-BigWigs-LoadOn-InstanceId: 249, 2981, 3052
+## X-BigWigs-Minimum: 425
+
+OnyxiasLair\Onyxia.lua
+
+#!Locales\[TextLocale].lua [AllowLoadTextLocale deDE, esES, esMX, frFR, itIT, koKR, ptBR, ruRU, zhCN, zhTW]
+!Options.lua
