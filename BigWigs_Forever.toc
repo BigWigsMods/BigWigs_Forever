@@ -1,17 +1,18 @@
 ## Interface: 16001
-## AllowLoadGameType: mainline
+## AllowLoadGameType: camelot
+## ExcludeLoadGameType: standard, classic
 
 ## Title: BigWigs [|cffeda55fForever|r]
-## Title-zhCN: BigWigs BigWigs [|cffeda55fForever|r]
-## Title-zhTW: BigWigs BigWigs [|cffeda55fForever|r]
-## Title-deDE: BigWigs BigWigs [|cffeda55fForever|r]
-## Title-frFR: BigWigs BigWigs [|cffeda55fForever|r]
-## Title-itIT: BigWigs BigWigs [|cffeda55fForever|r]
-## Title-koKR: BigWigs BigWigs [|cffeda55fForever|r]
-## Title-ruRU: BigWigs BigWigs [|cffeda55fForever|r]
-## Title-ptBR: BigWigs BigWigs [|cffeda55fForever|r]
-## Title-esES: BigWigs BigWigs [|cffeda55fForever|r]
-## Title-esMX: BigWigs BigWigs [|cffeda55fForever|r]
+## Title-zhCN: BigWigs [|cffeda55fForever|r]
+## Title-zhTW: BigWigs [|cffeda55fForever|r]
+## Title-deDE: BigWigs [|cffeda55fForever|r]
+## Title-frFR: BigWigs [|cffeda55fForever|r]
+## Title-itIT: BigWigs [|cffeda55fForever|r]
+## Title-koKR: BigWigs [|cffeda55fForever|r]
+## Title-ruRU: BigWigs [|cffeda55fForever|r]
+## Title-ptBR: BigWigs [|cffeda55fForever|r]
+## Title-esES: BigWigs [|cffeda55fForever|r]
+## Title-esMX: BigWigs [|cffeda55fForever|r]
 ## Notes: A collection of BigWigs modules For WoW Forever.
 ## Notes-zhCN: A collection of BigWigs modules For WoW Forever.
 ## Notes-zhTW: A collection of BigWigs modules For WoW Forever.

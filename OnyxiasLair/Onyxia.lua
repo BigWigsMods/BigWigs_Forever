@@ -37,7 +37,7 @@ function mod:OnBossEnable()
 
 end
 
-function mod:OnEngage()
+function mod:OnEncounterStart()
 	--castCollector = {}
 	self:SetStage(1)
 	self:Message("stages", "cyan", CL.stage:format(1), false)
