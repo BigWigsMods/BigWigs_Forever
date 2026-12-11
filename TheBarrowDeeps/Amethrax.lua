@@ -45,7 +45,6 @@ mod.displayName = L.bossName
 --
 
 mod:SetRenames({
-	["stages"] = {CL.stage:format(1), CL.stage:format(2), original = false, notes = {CL.stage:format(1), CL.stage:format(2)}}, -- Stages
 	[1305867] = {CL.raid_damage}, -- Geode Pulse (Raid Damage)
 	[1304518] = {1304518}, -- Amethyst Attunement
 	[1322304] = {CL.frontal_cone}, -- Crystal Breaker (Frontal Cone)
@@ -64,7 +63,6 @@ mod:SetAuraData({
 
 function mod:GetOptions()
 	return {
-		"stages",
 		-- Stage 1
 		{1305867, "CASTBAR"}, -- Geode Pulse
 		{1304518, "CASTBAR"}, -- Amethyst Attunement

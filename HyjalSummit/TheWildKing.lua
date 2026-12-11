@@ -514,11 +514,9 @@ function mod:DreadfulScreech()
 	self:PlaySound(1269585, "alarm")
 end
 
---[[
-function mod:Assimilation()
-	local rename = self:GetRename(1269048)
-	self:StopBar(rename)
-	self:Message(1269048, "purple", rename)
-	self:PlaySound(1269048, "warning")
-end
---]]
+--function mod:Assimilation()
+--	local rename = self:GetRename(1269048)
+--	self:StopBar(rename)
+--	self:Message(1269048, "purple", rename)
+--	self:PlaySound(1269048, "warning")
+--end
