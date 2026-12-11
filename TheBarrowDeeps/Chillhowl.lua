@@ -95,7 +95,7 @@ function mod:OnEncounterStart()
 
 	self:CDBar(1302623, 8.0, CL.count:format(self:GetRename(1302623), rimeSlamCount)) -- Rime Slam
 	self:CDBar(1302770, 15.1, CL.count:format(self:GetRename(1302770), snowlderTossCount)) -- Snowlder Toss
-	self:CDBar(1302882, 31.5, CL.count:format(self:GetRename(1302882), frigidSquallCount)) -- Frigid Squall
+	self:CDBar(1302882, 30.4, CL.count:format(self:GetRename(1302882), frigidSquallCount)) -- Frigid Squall
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
@@ -159,7 +159,7 @@ function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, unit, _, _, _, castBarID)
 	if prevFrigidSquall > 0 and now - prevFrigidSquall >= 8.5 and (prevFrigidSquallEnd == 0 or now - prevFrigidSquallEnd > 40) then
 		prevFrigidSquallEnd = now
 		local snowlderText = CL.count:format(self:GetRename(1302770), snowlderTossCount)
-		self:CDBar(1302770, 8.1, snowlderText)
+		self:CDBar(1302770, 8.0, snowlderText)
 	end
 end
 
@@ -273,7 +273,7 @@ function mod:RimeSlam(offset)
 	self:Message(1302623, "purple", msg)
 	rimeSlamCount = rimeSlamCount + 1
 	local nextText = CL.count:format(rename, rimeSlamCount)
-	self:CDBar(1302623, 9.4 - offset, nextText)
+	self:CDBar(1302623, 9.0 - offset, nextText)
 	self:PlaySound(1302623, "info")
 end
 
@@ -310,7 +310,7 @@ function mod:FrigidSquall()
 
 	frigidSquallCount = frigidSquallCount + 1
 	local nextText = CL.count:format(rename, frigidSquallCount)
-	self:CDBar(1302882, 50.5, nextText)
+	self:CDBar(1302882, 50.0, nextText)
 	self:PlaySound(1302882, "long")
 end
 

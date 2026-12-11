@@ -73,8 +73,8 @@ function mod:OnEncounterStart()
 
 	pullTime = GetTime()
 
-	self:CDBar(1302131, 4.8, CL.count:format(self:GetRename(1302131), chainLightningCount)) -- Chain Lightning
-	self:CDBar(1298801, 13.4, CL.count:format(self:GetRename(1298801), summonTotemCount)) -- Summon Totem
+	self:CDBar(1302131, 4.4, CL.count:format(self:GetRename(1302131), chainLightningCount)) -- Chain Lightning
+	self:CDBar(1298801, 12.9, CL.count:format(self:GetRename(1298801), summonTotemCount)) -- Summon Totem
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
@@ -110,7 +110,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	local now = GetTime()
 	if not castGUID then
-		if activeCastStart and now - activeCastStart < 3.5 then
+		if activeCastStart and now - activeCastStart < 5.0 then
 			castCollector[castBarID] = activeCastStart
 		end
 		return
@@ -185,7 +185,7 @@ function mod:ChainLightning(offset)
 	end
 	chainLightningCount = chainLightningCount + 1
 	local nextText = CL.count:format(rename, chainLightningCount)
-	self:CDBar(1302131, 12.1 - offset, nextText)
+	self:CDBar(1302131, 12.0 - offset, nextText)
 	self:PlaySound(1302131, "alert")
 end
 
@@ -199,6 +199,6 @@ function mod:SummonTotem(offset)
 	self:Message(1298801, "yellow", msg)
 	summonTotemCount = summonTotemCount + 1
 	local nextText = CL.count:format(rename, summonTotemCount)
-	self:CDBar(1298801, {42.4 - offset, nil, 15}, nextText)
+	self:CDBar(1298801, {42.2 - offset, nil, 15}, nextText)
 	self:PlaySound(1298801, "long")
 end

@@ -143,7 +143,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	local now = GetTime()
 	if not castGUID then
-		if activeCastStart and now - activeCastStart < 3.5 then
+		if activeCastStart and now - activeCastStart < 4.0 then
 			castCollector[castBarID] = activeCastStart
 			castHandled[castBarID] = activeCastHandled
 			activeCastUnits[castBarID] = unit

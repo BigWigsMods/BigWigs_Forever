@@ -100,7 +100,7 @@ function mod:OnEncounterStart()
 	pullTime = stageStartTime
 	self:SetStage(1)
 
-	self:CDBar(1305867, 5.7, CL.count:format(self:GetRename(1305867), geodePulseCount)) -- Geode Pulse
+	self:CDBar(1305867, 5.6, CL.count:format(self:GetRename(1305867), geodePulseCount)) -- Geode Pulse
 	self:CDBar(1304518, 30.0, CL.count:format(self:GetRename(1304518), attunementCount)) -- Amethyst Attunement
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
@@ -256,7 +256,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 			if prevGeodePulse == 0 or now - prevGeodePulse > 8 then
 				self:GeodePulse(castDuration)
 			end
-		elseif castDuration >= 0.7 then
+		elseif castDuration >= 0.6 then
 			if self:GetStage() == 1 then
 				self:SetStage(2)
 				stageStartTime = now - 9.7
@@ -293,7 +293,7 @@ function mod:GeodePulse(offset)
 	end
 	geodePulseCount = geodePulseCount + 1
 	local nextText = CL.count:format(rename, geodePulseCount)
-	self:CDBar(1305867, {12.1 - offset, nil, 10}, nextText)
+	self:CDBar(1305867, {11.9 - offset, nil, 10}, nextText)
 	self:PlaySound(1305867, "alert")
 end
 
@@ -319,9 +319,9 @@ function mod:AmethystAttunement(offset)
 	attunementCount = attunementCount + 1
 
 	local nextBreakerText = CL.count:format(self:GetRename(1322304), crystalBreakerCount)
-	self:CDBar(1322304, {9.3 - offset, nil, 10}, nextBreakerText)
+	self:CDBar(1322304, {8.9 - offset, nil, 10}, nextBreakerText)
 	local nextExpulsionText = CL.count:format(self:GetRename(1305127), expulsionCount)
-	local nextExpulsion = prevExpulsion > 0 and math.max(27.9 - offset, (prevExpulsion + 60.5) - now) or math.max(27.9 - offset, (pullTime + 60.2) - now)
+	local nextExpulsion = prevExpulsion > 0 and math.max(26.7 - offset, (prevExpulsion + 60.0) - now) or math.max(26.7 - offset, (pullTime + 60.2) - now)
 	self:CDBar(1305127, nextExpulsion, nextExpulsionText)
 	self:PlaySound(1304518, "long")
 end
@@ -343,7 +343,7 @@ function mod:CrystalBreaker(offset)
 	end
 	crystalBreakerCount = crystalBreakerCount + 1
 	local nextText = CL.count:format(rename, crystalBreakerCount)
-	self:CDBar(1322304, {9.7 - offset, nil, 10}, nextText)
+	self:CDBar(1322304, {9.0 - offset, nil, 10}, nextText)
 	self:PlaySound(1322304, "warning")
 end
 
@@ -369,9 +369,9 @@ function mod:AmethystExpulsion(offset)
 	expulsionCount = expulsionCount + 1
 
 	local nextGeodeText = CL.count:format(self:GetRename(1305867), geodePulseCount)
-	self:CDBar(1305867, {9.3 - offset, nil, 10}, nextGeodeText)
+	self:CDBar(1305867, {8.7 - offset, nil, 10}, nextGeodeText)
 	local nextAttunementText = CL.count:format(self:GetRename(1304518), attunementCount)
-	local nextAttunement = prevAttunement > 0 and math.max(28.8 - offset, (prevAttunement + 60.5) - now) or (30.3 - offset)
+	local nextAttunement = prevAttunement > 0 and math.max(28.8 - offset, (prevAttunement + 60.0) - now) or (30.3 - offset)
 	self:CDBar(1304518, nextAttunement, nextAttunementText)
 	self:PlaySound(1305127, "long")
 end

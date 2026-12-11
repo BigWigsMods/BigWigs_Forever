@@ -80,7 +80,7 @@ function mod:OnEncounterStart()
 	lastCastStartByUnit = {}
 
 	self:CDBar(1292327, {10.0, nil, 10}, CL.count:format(self:GetRename(1292327), dreadfulPierceCount)) -- Dreadful Pierce
-	self:Bar(1292328, 20.5, CL.count:format(self:GetRename(1292328), 1)) -- Ruinous Blight
+	self:Bar(1292328, 19.8, CL.count:format(self:GetRename(1292328), 1)) -- Ruinous Blight
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
@@ -123,7 +123,7 @@ function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit, _, _, castBarID)
 	local now = GetTime()
 	local castStart = lastCastStartByUnit[unit]
 	lastCastStartByUnit[unit] = nil
-	if (prevFixate == 0 or now - prevFixate >= 20.0) or (castStart and now - castStart <= 1.5 and now - prevFixate >= 1.0) then
+	if (prevFixate == 0 or now - prevFixate >= 20.0) or (castStart and now - castStart <= 2.0 and now - prevFixate >= 1.0) then
 		self:Fixate()
 	end
 end
@@ -134,7 +134,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	local now = GetTime()
 	castCollector[castBarID] = now
 	lastCastStartByUnit[unit] = now
-	gallowsCheckTimers[castBarID] = self:ScheduleTimer(function() self:CheckCoiledGallows(castBarID, unit) end, 2.6)
+	gallowsCheckTimers[castBarID] = self:ScheduleTimer(function() self:CheckCoiledGallows(castBarID, unit) end, 3.1)
 end
 
 function mod:CheckCoiledGallows(castBarID, unit)
@@ -163,15 +163,15 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 
 	local now = GetTime()
 	local castDuration = now - castStart
-	if castDuration >= 2.6 then
+	if castDuration >= 3.1 then
 		if prevCoiledGallows == 0 or now - prevCoiledGallows > 2 then
 			self:CoiledGallows(nil, castDuration)
 		end
-	elseif castDuration >= 1.5 then
+	elseif castDuration >= 1.1 then
 		if prevDreadfulPierce == 0 or now - prevDreadfulPierce > 10 then
 			self:DreadfulPierce(castDuration)
 		end
-	elseif castDuration >= 0.4 and castDuration < 1.3 then
+	elseif castDuration >= 0.4 and castDuration < 1.0 then
 		if prevCoiledGallows == 0 or now - prevCoiledGallows > 2 then
 			self:CoiledGallows(nil, castDuration)
 		end
