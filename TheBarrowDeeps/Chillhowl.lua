@@ -56,7 +56,7 @@ mod:SetRenames({
 
 mod:SetAuraData({
 	{1302609, soundOnApplied = "info", soundOnAppliedDose = "none", note = CL.tank_debuff}, -- Bitter Cold
-	{1305338, soundOnApplied = "underyou", note = CL.debuffUnderYouNote}, -- Snowdrift
+	{1305338, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Snowdrift
 	{1311628, soundOnApplied = "none"}, -- Blizzard
 })
 

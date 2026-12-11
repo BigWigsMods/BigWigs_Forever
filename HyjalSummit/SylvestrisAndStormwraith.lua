@@ -49,7 +49,7 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1272606, soundOnApplied = "underyou", note = CL.debuffUnderYouNote}, -- Rain of Arrows
+	{1272606, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Rain of Arrows
 	{1272962, soundOnApplied = "alert"}, -- Storm Leap
 	{1272973, soundOnApplied = "alert", dispel = "curse"}, -- Ruination
 	{1272982, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Rupture

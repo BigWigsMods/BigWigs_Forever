@@ -83,7 +83,7 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1289130, soundOnApplied = "underyou", mechanic = "snared", note = CL.debuffUnderYouNote}, -- Hurricane
+	{1289130, soundOnApplied = "underyou", mechanic = "snared", tip = CL.debuffUnderYouNote}, -- Hurricane
 	{1289133, soundOnApplied = "alert", dispel = "poison"}, -- Mass Insect Swarm
 	{1280468, soundOnApplied = "alert", dispel = "magic"}, -- Moonfire
 	{1335345, soundOnApplied = "info"}, -- Arcane Weakness

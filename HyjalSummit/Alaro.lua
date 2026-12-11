@@ -74,10 +74,10 @@ mod:SetRenames({
 mod:SetAuraData({
 	{1300821, soundOnApplied = "alarm", soundOnAppliedDose = "alarm", dispel = "magic"}, -- Lucent Beam
 	{1288558, soundOnApplied = "warning", dispel = "curse"}, -- Enfeeble
-	{1290040, soundOnApplied = "none", note = CL.postDebuffNote:format(mod:SpellName(1288558))}, -- Enfeeble (Post-Expiration)
+	{1290040, soundOnApplied = "none", tip = CL.postDebuffNote:format(mod:SpellName(1288558))}, -- Enfeeble (Post-Expiration)
 	{1288559, soundOnApplied = "warning", dispel = "poison"}, -- Bloom
 	{1288560, soundOnApplied = "warning", dispel = "disease", mechanic = "snared"}, -- Wither
-	{1289941, soundOnApplied = "alarm", mechanic = "stunned", note = CL.debuffHitByCastNote:format(mod:SpellName(1289916))}, -- Cyclonic Winds
+	{1289941, soundOnApplied = "alarm", mechanic = "stunned", tip = CL.debuffHitByCastNote:format(mod:SpellName(1289916))}, -- Cyclonic Winds
 	{1288561, soundOnApplied = "warning", note = CL.tank_debuff}, -- Faerie Fire (Elder Minderel)
 	{1289452, soundOnApplied = "info", dispel = "magic"}, -- Faerie Fire (Druid of the Talon)
 	{1331079, soundOnApplied = "none"}, -- Moonfire

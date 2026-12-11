@@ -56,10 +56,10 @@ mod:SetAuraData({
 	{1269555, 1286298, 1286299, soundOnApplied = "warning"}, -- Soul Rip
 	{1289433, soundOnApplied = "underyou"}, -- Shadow Vent
 	{1289435, soundOnApplied = "alarm", dispel = "curse"}, -- Tortured Mind
-	{1289434, soundOnApplied = "alarm", mechanic = "charmed", note = CL.postDebuffNote:format(mod:SpellName(1289435))}, -- Cause Insanity
+	{1289434, soundOnApplied = "alarm", mechanic = "charmed", tip = CL.postDebuffNote:format(mod:SpellName(1289435))}, -- Cause Insanity
 	{1294620, soundOnApplied = "alarm", mechanic = "fleeing"}, -- Aura of Fear
 	{1269404, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Shrouding Bolt
-	{1269546, soundOnApplied = "none", note = CL.debuffFailureInterruptNote:format(mod:SpellName(1269546))}, -- Shriek
+	{1269546, soundOnApplied = "none", tip = CL.debuffFailureInterruptNote:format(mod:SpellName(1269546))}, -- Shriek
 	{1270427, soundOnApplied = "none", soundOnAppliedDose = "none"}, -- Malady
 })
 

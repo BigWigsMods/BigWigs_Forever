@@ -43,7 +43,7 @@ mod:SetRenames({
 
 mod:SetAuraData({
 	{1258971, soundOnApplied = "alert", soundOnAppliedDose = "alert", dispel = "disease"}, -- Mycosis
-	{1258753, soundOnApplied = "info", soundOnAppliedDose = "info", note = CL.postDebuffNote:format(mod:SpellName(1258971))}, -- Spore-Scarred
+	{1258753, soundOnApplied = "info", soundOnAppliedDose = "info", tip = CL.postDebuffNote:format(mod:SpellName(1258971))}, -- Spore-Scarred
 	{1258572, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Rotting Breath
 })
 

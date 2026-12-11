@@ -64,13 +64,13 @@ mod:SetRenames({
 mod:SetAuraData({
 	{1290729, soundOnApplied = "alert", dispel = "magic"}, -- Fel Kindling
 	{1290793, soundOnApplied = "warning", note = CL.tank_debuff}, -- Chaos Brand
-	{1313148, soundOnApplied = "underyou", note = CL.debuffUnderYouNote}, -- Fel Fire
+	{1313148, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Fel Fire
 	{1313152, soundOnApplied = "alert", dispel = "curse"}, -- Curse of the Mountain
-	{1313153, soundOnApplied = "alert", dispel = "curse", mechanic = "rooted", note = CL.postDebuffNote:format(mod:SpellName(1313152))}, -- Curse of the Mountain
+	{1313153, soundOnApplied = "alert", dispel = "curse", mechanic = "rooted", tip = CL.postDebuffNote:format(mod:SpellName(1313152))}, -- Curse of the Mountain
 	{1291147, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Phasic Rend
 	{1313330, soundOnApplied = "alert", soundOnAppliedDose = "alert", dispel = "magic"}, -- Arcane Bloom
-	{1291383, soundOnApplied = "underyou", note = CL.debuffUnderYouNote}, -- Arcane Bloom
-	{1294208, soundOnApplied = "info", dispel = "poison", mechanic = "snared", note = CL.debuffHitByCastNote:format(mod:SpellName(1294189))}, -- Slow Poison
+	{1291383, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Arcane Bloom
+	{1294208, soundOnApplied = "info", dispel = "poison", mechanic = "snared", tip = CL.debuffHitByCastNote:format(mod:SpellName(1294189))}, -- Slow Poison
 })
 
 function mod:GetOptions()

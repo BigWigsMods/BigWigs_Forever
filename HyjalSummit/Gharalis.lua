@@ -50,7 +50,7 @@ mod:SetAuraData({
 	{1263738, soundOnApplied = "underyou"}, -- Rotting Spit
 	{1298627, soundOnApplied = "alarm", mechanic = "snared"}, -- Reeking Miasma
 	{1263129, soundOnApplied = "warning", dispel = "bleed", note = CL.tank_debuff}, -- Vicious Bite
-	{1263086, soundOnApplied = "none", note = CL.debuffDotAfterCastNote:format(mod:SpellName(1263086))}, -- Boiling Scream
+	{1263086, soundOnApplied = "none", tip = CL.debuffDotAfterCastNote:format(mod:SpellName(1263086))}, -- Boiling Scream
 })
 
 function mod:GetOptions()

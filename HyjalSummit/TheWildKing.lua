@@ -69,10 +69,10 @@ mod:SetAuraData({
 	{1269585, soundOnApplied = "alert", dispel = "magic", mechanic = "fleeing"}, -- Dreadful Screech
 	{1269624, soundOnApplied = "alert", dispel = "poison"}, -- Malignancy
 	{1269603, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Dire Laceration
-	{1269877, soundOnApplied = "alarm", mechanic = "stunned", note = CL.debuffHitByCastNote:format(savageSlamName)}, -- Savage Slam
+	{1269877, soundOnApplied = "alarm", mechanic = "stunned", tip = CL.debuffHitByCastNote:format(savageSlamName)}, -- Savage Slam
 	{1327341, soundOnApplied = "info"}, -- Dreamfall
 	{1327369, soundOnApplied = "alarm"}, -- Fixate
-	{1269532, soundOnApplied = "underyou", note = CL.debuffUnderYouNote}, -- Assimilation
+	{1269532, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Assimilation
 })
 
 function mod:GetOptions()

@@ -56,9 +56,9 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1305867, soundOnApplied = "none", note = CL.debuffDotAfterCastNote:format(mod:SpellName(1305867))}, -- Geode Pulse
-	{1306262, soundOnApplied = "underyou", note = CL.debuffUnderYouNote}, -- Unstable Amethyst
-	{1303673, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.debuffHitByCastNote:format(mod:SpellName(1322304))}, -- Jagged Wounds
+	{1305867, soundOnApplied = "none", tip = CL.debuffDotAfterCastNote:format(mod:SpellName(1305867))}, -- Geode Pulse
+	{1306262, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Unstable Amethyst
+	{1303673, soundOnApplied = "warning", soundOnAppliedDose = "warning", tip = CL.debuffHitByCastNote:format(mod:SpellName(1322304))}, -- Jagged Wounds
 })
 
 function mod:GetOptions()
