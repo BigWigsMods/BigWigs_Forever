@@ -24,14 +24,23 @@ mod:SetStage(1)
 --end
 
 --------------------------------------------------------------------------------
--- Initialization
+-- Options
 --
+
+mod:SetAuraData({
+	{1297589, soundOnApplied = "alarm", note = CL.debuffHitByCastNote:format(mod:SpellName(1297517))}, -- Engulfing Flames
+	{22686, soundOnApplied = "none", mechanic = "fleeing"}, -- Bellowing Roar
+})
 
 function mod:GetOptions()
 	return {
 		"stages",
 	}
 end
+
+--------------------------------------------------------------------------------
+-- Initialization
+--
 
 function mod:OnBossEnable()
 

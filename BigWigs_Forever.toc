@@ -38,7 +38,29 @@
 ## X-BigWigs-LoadOn-InstanceId: 249, 2981, 3052
 ## X-BigWigs-Minimum: 425
 
-OnyxiasLair\Onyxia.lua
+!Locales\[TextLocale].lua [AllowLoadTextLocale deDE, esES, esMX, frFR, itIT, koKR, ptBR, ruRU, zhCN, zhTW]
 
-#!Locales\[TextLocale].lua [AllowLoadTextLocale deDE, esES, esMX, frFR, itIT, koKR, ptBR, ruRU, zhCN, zhTW]
+HyjalSummit\Bandalar.lua
+HyjalSummit\OldGloomlurker.lua
+HyjalSummit\Gharalis.lua
+HyjalSummit\Kathris.lua
+HyjalSummit\PriestessOfTheEclipse.lua
+HyjalSummit\Alaro.lua
+HyjalSummit\TrackerStillwind.lua
+HyjalSummit\AncientOfDecay.lua
+HyjalSummit\TimeLostBattalion.lua
+HyjalSummit\SylvestrisAndStormwraith.lua
+HyjalSummit\CouncilOfThorns.lua
+HyjalSummit\NythusTheDreambound.lua
+HyjalSummit\TheWildKing.lua
+OnyxiasLair\Onyxia.lua
+TheBarrowDeeps\Chillhowl.lua
+TheBarrowDeeps\KhalithTheDreadspinner.lua
+TheBarrowDeeps\Amethrax.lua
+TheBarrowDeeps\ElderTangleclaw.lua
+TheBarrowDeeps\WellOfSorrow.lua
+TheBarrowDeeps\RavusAndDarlissa.lua
+TheBarrowDeeps\DellynarSongwood.lua
+TheBarrowDeeps\SonyaDarkhollow.lua
+
 !Options.lua
