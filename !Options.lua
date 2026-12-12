@@ -208,10 +208,22 @@ BigWigs:AddSounds("The Wild King", {
 })
 
 BigWigs:AddColors("Onyxia", {
+	[18435] = "orange",
+	[18500] = "purple",
+	[22686] = "yellow",
+	[1297517] = "red",
+	[1298428] = "red",
+	[1298437] = "yellow",
 	["stages"] = "cyan",
 })
 
 BigWigs:AddSounds("Onyxia", {
+	[18435] = "alert",
+	[18500] = "info",
+	[22686] = "info",
+	[1297517] = "warning",
+	[1298428] = "alarm",
+	[1298437] = "info",
 	["stages"] = "long",
 })
 

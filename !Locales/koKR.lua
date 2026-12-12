@@ -52,6 +52,13 @@ BigWigsAPI.SetBossModuleLocale("The Wild King", {
 	--bossName = "The Wild King",
 })
 
+-- Onyxia's Lair
+
+BigWigsAPI.SetBossModuleLocale("Onyxia", {
+	deep_breath = "깊은 숨결",
+	--lair_guard = "Onyxian Lair Guard",
+})
+
 -- The Barrow Deeps
 
 BigWigsAPI.SetBossModuleLocale("Chillhowl", {
