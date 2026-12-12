@@ -164,7 +164,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	local now = GetTime()
 	local castDuration = now - castStart
 	if castDuration >= 3.1 then
-		if prevCoiledGallows == 0 or now - prevCoiledGallows > 2 then
+		if prevCoiledGallows == 0 or castStart - prevCoiledGallows > 2 then
 			self:CoiledGallows(nil, castDuration)
 		end
 	elseif castDuration >= 1.1 then
@@ -172,7 +172,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 			self:DreadfulPierce(castDuration)
 		end
 	elseif castDuration >= 0.4 and castDuration < 1.0 then
-		if prevCoiledGallows == 0 or now - prevCoiledGallows > 2 then
+		if prevCoiledGallows == 0 or castStart - prevCoiledGallows > 2 then
 			self:CoiledGallows(nil, castDuration)
 		end
 	end
@@ -224,8 +224,9 @@ end
 function mod:CoiledGallows(castBarID, offset)
 	offset = offset or 0
 	local now = GetTime()
-	if prevCoiledGallows > 0 and now - prevCoiledGallows < 2 then return end
-	prevCoiledGallows = now - offset
+	local castStart = now - offset
+	if prevCoiledGallows > 0 and castStart - prevCoiledGallows < 2 then return end
+	prevCoiledGallows = castStart
 
 	local rename = self:GetRename(1308194)
 	local msg = CL.count:format(rename, coiledGallowsCount)

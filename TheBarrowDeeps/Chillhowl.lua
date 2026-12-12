@@ -119,9 +119,9 @@ local function clearCastEntry(castBarID)
 			mod:CancelTimer(snowlderCheckTimer)
 			snowlderCheckTimer = nil
 		end
-		for cbID in pairs(activeCastUnits) do
-			castCollector[cbID] = nil
-			castHandled[cbID] = nil
+		for trackedCastBarID in next, activeCastUnits do
+			castCollector[trackedCastBarID] = nil
+			castHandled[trackedCastBarID] = nil
 		end
 		activeCastStart = nil
 		activeCastUnits = {}
@@ -134,14 +134,14 @@ local function clearCastEntry(castBarID)
 end
 
 local function getActiveCastUnit()
-	for cbID, unit in pairs(activeCastUnits) do
+	for trackedCastBarID, unit in next, activeCastUnits do
 		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
-		if currentCastBarID == cbID then
+		if currentCastBarID == trackedCastBarID then
 			return unit
 		else
-			activeCastUnits[cbID] = nil
-			castCollector[cbID] = nil
-			castHandled[cbID] = nil
+			activeCastUnits[trackedCastBarID] = nil
+			castCollector[trackedCastBarID] = nil
+			castHandled[trackedCastBarID] = nil
 		end
 	end
 end
@@ -195,12 +195,12 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	activeCastHandled = nil
 	activeCastBarMsg = nil
 
-	local nearSquallEnd = (prevFrigidSquallEnd > 0 and now - prevFrigidSquallEnd < 1.5) or (prevFrigidSquall > 0 and now - prevFrigidSquall >= 9.0 and now - prevFrigidSquall <= 11.5)
+	local nearSquallEnd = (prevFrigidSquallEnd > 0 and now - prevFrigidSquallEnd < 0.8) or (prevFrigidSquall > 0 and now - prevFrigidSquall >= 9.0 and now - prevFrigidSquall <= 10.8)
 	if nearSquallEnd and (prevFuriousSmash == 0 or now - prevFuriousSmash > 40) then
 		castHandled[castBarID] = 1304936
 		activeCastHandled = 1304936
 		self:FuriousSmash(0)
-	elseif (prevSnowlderToss == 0 and now - pullTime < 13.0) or (prevSnowlderToss > 0 and now - prevSnowlderToss < 18.0) or (prevFrigidSquallEnd > 0 and now - prevFrigidSquallEnd < 6.5) then
+	elseif (prevSnowlderToss == 0 and now - pullTime < 13.0) or (prevSnowlderToss > 0 and now - prevSnowlderToss < 18.0) or (prevFrigidSquall > 0 and now - prevFrigidSquall < 16.5) then
 		castHandled[castBarID] = 1302623
 		activeCastHandled = 1302623
 		self:RimeSlam(0)
@@ -223,8 +223,8 @@ function mod:CheckSnowlder()
 		return
 	end
 	activeCastHandled = 1302770
-	for cbID in pairs(activeCastUnits) do
-		castHandled[cbID] = 1302770
+	for trackedCastBarID in next, activeCastUnits do
+		castHandled[trackedCastBarID] = 1302770
 	end
 	self:SnowlderToss(GetTime() - activeCastStart)
 end
@@ -289,15 +289,15 @@ function mod:SnowlderToss(offset)
 	self:Message(1302770, "orange", msg)
 	snowlderTossCount = snowlderTossCount + 1
 	local nextText = CL.count:format(rename, snowlderTossCount)
-	self:CDBar(1302770, 20.6 - offset, nextText)
+	self:CDBar(1302770, 20.5 - offset, nextText)
 	self:PlaySound(1302770, "alert")
 end
 
 function mod:FrigidSquall()
 	prevFrigidSquall = GetTime()
 
-	self:StopBar(CL.count:format(self:GetRename(1302623), rimeSlamCount))
-	self:StopBar(CL.count:format(self:GetRename(1302770), snowlderTossCount))
+	self:CDBar(1302623, 11.2, CL.count:format(self:GetRename(1302623), rimeSlamCount))
+	self:CDBar(1302770, 18.0, CL.count:format(self:GetRename(1302770), snowlderTossCount))
 
 	local rename = self:GetRename(1302882)
 	local msg = CL.count:format(rename, frigidSquallCount)

@@ -106,9 +106,9 @@ local function clearCastEntry(castBarID)
 			mod:CancelTimer(chargedShotCheckTimer)
 			chargedShotCheckTimer = nil
 		end
-		for cbID in pairs(activeCastUnits) do
-			castCollector[cbID] = nil
-			castHandled[cbID] = nil
+		for trackedCastBarID in next, activeCastUnits do
+			castCollector[trackedCastBarID] = nil
+			castHandled[trackedCastBarID] = nil
 		end
 		if activeCastHandled == 1272771 and prevChargedShotBeforeCast then
 			if activeChargedShotNextBarMsg then
@@ -181,15 +181,15 @@ function mod:CheckChargedShot()
 	chargedShotCheckTimer = nil
 	if not activeCastStart or activeCastHandled then return end
 	local activeUnit = nil
-	for cbID, unit in pairs(activeCastUnits) do
+	for trackedCastBarID, unit in next, activeCastUnits do
 		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
-		if currentCastBarID == cbID then
+		if currentCastBarID == trackedCastBarID then
 			activeUnit = unit
 			break
 		else
-			activeCastUnits[cbID] = nil
-			castCollector[cbID] = nil
-			castHandled[cbID] = nil
+			activeCastUnits[trackedCastBarID] = nil
+			castCollector[trackedCastBarID] = nil
+			castHandled[trackedCastBarID] = nil
 		end
 	end
 	if not activeUnit then
@@ -199,8 +199,8 @@ function mod:CheckChargedShot()
 		return
 	end
 	activeCastHandled = 1272771
-	for cbID in pairs(activeCastUnits) do
-		castHandled[cbID] = 1272771
+	for trackedCastBarID in next, activeCastUnits do
+		castHandled[trackedCastBarID] = 1272771
 	end
 	local elapsed = GetTime() - activeCastStart
 	self:ChargedShot(elapsed)

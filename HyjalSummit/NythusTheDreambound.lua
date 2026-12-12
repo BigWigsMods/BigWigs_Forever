@@ -147,9 +147,9 @@ local function clearCastEntry(castBarID)
 			mod:CancelTimer(dreamCheckTimer)
 			dreamCheckTimer = nil
 		end
-		for cbID in pairs(activeCastUnits) do
-			castCollector[cbID] = nil
-			castHandled[cbID] = nil
+		for trackedCastBarID in next, activeCastUnits do
+			castCollector[trackedCastBarID] = nil
+			castHandled[trackedCastBarID] = nil
 		end
 		activeCastStart = nil
 		activeCastUnits = {}
@@ -162,14 +162,14 @@ local function clearCastEntry(castBarID)
 end
 
 local function getActiveCastUnit()
-	for cbID, unit in pairs(activeCastUnits) do
+	for trackedCastBarID, unit in next, activeCastUnits do
 		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
-		if currentCastBarID == cbID then
+		if currentCastBarID == trackedCastBarID then
 			return unit
 		else
-			activeCastUnits[cbID] = nil
-			castCollector[cbID] = nil
-			castHandled[cbID] = nil
+			activeCastUnits[trackedCastBarID] = nil
+			castCollector[trackedCastBarID] = nil
+			castHandled[trackedCastBarID] = nil
 		end
 	end
 end
@@ -247,8 +247,8 @@ function mod:CheckBreath()
 	local now = GetTime()
 	if prevBreath == 0 or now - prevBreath >= 12.0 then
 		activeCastHandled = true
-		for cbID in pairs(activeCastUnits) do
-			castHandled[cbID] = true
+		for trackedCastBarID in next, activeCastUnits do
+			castHandled[trackedCastBarID] = true
 		end
 		self:BreathOfDecay(now - activeCastStart)
 	end
@@ -272,8 +272,8 @@ function mod:CheckUnstableDream()
 		return
 	end
 	activeCastHandled = true
-	for cbID in pairs(activeCastUnits) do
-		castHandled[cbID] = true
+	for trackedCastBarID in next, activeCastUnits do
+		castHandled[trackedCastBarID] = true
 	end
 	local elapsed = GetTime() - activeCastStart
 	self:UnstableDream(elapsed)

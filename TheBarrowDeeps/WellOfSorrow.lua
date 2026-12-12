@@ -111,9 +111,9 @@ local function clearCastEntry(castBarID)
 			mod:CancelTimer(powerCheckTimer)
 			powerCheckTimer = nil
 		end
-		for cbID in pairs(activeCastUnits) do
-			castCollector[cbID] = nil
-			castHandled[cbID] = nil
+		for trackedCastBarID in next, activeCastUnits do
+			castCollector[trackedCastBarID] = nil
+			castHandled[trackedCastBarID] = nil
 		end
 		activeCastStart = nil
 		activeCastUnits = {}
@@ -126,14 +126,14 @@ local function clearCastEntry(castBarID)
 end
 
 local function getActiveCastUnit()
-	for cbID, unit in pairs(activeCastUnits) do
+	for trackedCastBarID, unit in next, activeCastUnits do
 		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
-		if currentCastBarID == cbID then
+		if currentCastBarID == trackedCastBarID then
 			return unit
 		else
-			activeCastUnits[cbID] = nil
-			castCollector[cbID] = nil
-			castHandled[cbID] = nil
+			activeCastUnits[trackedCastBarID] = nil
+			castCollector[trackedCastBarID] = nil
+			castHandled[trackedCastBarID] = nil
 		end
 	end
 end
@@ -170,7 +170,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	activeCastHandled = nil
 	activeCastBarMsg = nil
 
-	if prevPowerOverwhelming > 0 and now - prevPowerOverwhelming < 28.0 then
+	if prevPowerOverwhelming > 0 and now - prevPowerOverwhelming < 29.5 then
 		castHandled[castBarID] = 1293569
 		activeCastHandled = 1293569
 		self:MercilessFlood(0)
@@ -193,8 +193,8 @@ function mod:CHAT_MSG_MONSTER_YELL()
 				powerCheckTimer = nil
 			end
 			activeCastHandled = 1311134
-			for cbID in pairs(activeCastUnits) do
-				castHandled[cbID] = 1311134
+			for trackedCastBarID in next, activeCastUnits do
+				castHandled[trackedCastBarID] = 1311134
 			end
 			self:PowerOverwhelming(castElapsed)
 		end
@@ -217,8 +217,8 @@ function mod:CheckPowerOverwhelming()
 		return
 	end
 	activeCastHandled = 1311134
-	for cbID in pairs(activeCastUnits) do
-		castHandled[cbID] = 1311134
+	for trackedCastBarID in next, activeCastUnits do
+		castHandled[trackedCastBarID] = 1311134
 	end
 	self:PowerOverwhelming(GetTime() - activeCastStart)
 end
@@ -281,7 +281,7 @@ function mod:PowerOverwhelming(offset)
 	end
 	powerOverwhelmingCount = powerOverwhelmingCount + 1
 	local nextText = CL.count:format(rename, powerOverwhelmingCount)
-	self:CDBar(1311134, 30.2 - offset, nextText)
+	self:CDBar(1311134, 30.0 - offset, nextText)
 	self:PlaySound(1311134, "warning")
 end
 
@@ -302,7 +302,7 @@ function mod:MercilessFlood(offset)
 	end
 	mercilessFloodCount = mercilessFloodCount + 1
 	local nextText = CL.count:format(rename, mercilessFloodCount)
-	self:CDBar(1293569, 23.0 - offset, nextText)
+	self:CDBar(1293569, 22.9 - offset, nextText)
 	self:PlaySound(1293569, "alert")
 end
 

@@ -192,9 +192,9 @@ local function clearCastEntry(castBarID)
 			prevPrismaticBeforeCast = nil
 			prismaticAfflictionCount = prismaticAfflictionCount - 1
 		end
-		for cbID in pairs(activeStage2CastUnits) do
-			castCollector[cbID] = nil
-			castHandled[cbID] = nil
+		for trackedCastBarID in next, activeStage2CastUnits do
+			castCollector[trackedCastBarID] = nil
+			castHandled[trackedCastBarID] = nil
 		end
 		activeStage2CastStart = nil
 		activeStage2CastUnits = {}
@@ -368,15 +368,15 @@ function mod:CheckStage2Cast()
 	stage2CheckTimer = nil
 	if not activeStage2CastStart or activeStage2CastHandled or self:GetStage() ~= 2 then return end
 	local activeUnit = nil
-	for cbID, unit in pairs(activeStage2CastUnits) do
+	for trackedCastBarID, unit in next, activeStage2CastUnits do
 		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
-		if currentCastBarID == cbID then
+		if currentCastBarID == trackedCastBarID then
 			activeUnit = unit
 			break
 		else
-			activeStage2CastUnits[cbID] = nil
-			castCollector[cbID] = nil
-			castHandled[cbID] = nil
+			activeStage2CastUnits[trackedCastBarID] = nil
+			castCollector[trackedCastBarID] = nil
+			castHandled[trackedCastBarID] = nil
 		end
 	end
 	if not activeUnit then
@@ -388,14 +388,14 @@ function mod:CheckStage2Cast()
 	local elapsed = GetTime() - activeStage2CastStart
 	if not UnitExists(activeUnit .. "target") then
 		activeStage2CastHandled = 1289916
-		for cbID in pairs(activeStage2CastUnits) do
-			castHandled[cbID] = activeStage2CastHandled
+		for trackedCastBarID in next, activeStage2CastUnits do
+			castHandled[trackedCastBarID] = activeStage2CastHandled
 		end
 		self:Cyclone(elapsed, false)
 	else
 		activeStage2CastHandled = 1286043
-		for cbID in pairs(activeStage2CastUnits) do
-			castHandled[cbID] = activeStage2CastHandled
+		for trackedCastBarID in next, activeStage2CastUnits do
+			castHandled[trackedCastBarID] = activeStage2CastHandled
 		end
 		self:PrismaticAffliction(elapsed)
 	end
@@ -452,7 +452,7 @@ function mod:Stage2()
 		self:CancelTimer(lucentBeamTimer)
 		lucentBeamTimer = nil
 	end
-	for _, timer in pairs(lunarRageCheckTimers) do
+	for _, timer in next, lunarRageCheckTimers do
 		self:CancelTimer(timer)
 	end
 	lunarRageCheckTimers = {}

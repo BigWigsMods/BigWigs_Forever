@@ -165,9 +165,9 @@ local function clearCastEntry(castBarID)
 			mod:CancelTimer(howlingWindCheckTimer)
 			howlingWindCheckTimer = nil
 		end
-		for cbID in pairs(activeCastUnits) do
-			castCollector[cbID] = nil
-			castHandled[cbID] = nil
+		for trackedCastBarID in next, activeCastUnits do
+			castCollector[trackedCastBarID] = nil
+			castHandled[trackedCastBarID] = nil
 		end
 		activeCastStart = nil
 		activeCastUnits = {}
@@ -283,15 +283,15 @@ function mod:CheckHowlingWindCast()
 	howlingWindCheckTimer = nil
 	if not activeCastStart or activeCastHandled or self:GetStage() ~= 2 then return end
 	local activeUnit = nil
-	for cbID, unit in pairs(activeCastUnits) do
+	for trackedCastBarID, unit in next, activeCastUnits do
 		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
-		if currentCastBarID == cbID then
+		if currentCastBarID == trackedCastBarID then
 			activeUnit = unit
 			break
 		else
-			activeCastUnits[cbID] = nil
-			castCollector[cbID] = nil
-			castHandled[cbID] = nil
+			activeCastUnits[trackedCastBarID] = nil
+			castCollector[trackedCastBarID] = nil
+			castHandled[trackedCastBarID] = nil
 		end
 	end
 	if not activeUnit then
@@ -301,8 +301,8 @@ function mod:CheckHowlingWindCast()
 		return
 	end
 	activeCastHandled = 1285990
-	for cbID in pairs(activeCastUnits) do
-		castHandled[cbID] = 1285990
+	for trackedCastBarID in next, activeCastUnits do
+		castHandled[trackedCastBarID] = 1285990
 	end
 	local elapsed = GetTime() - activeCastStart
 	self:HowlingWind(elapsed, false)
