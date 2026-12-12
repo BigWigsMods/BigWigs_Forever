@@ -103,6 +103,7 @@ BigWigs:AddColors("Tracker Stillwind", {
 	[1288908] = "purple",
 	[1288961] = "yellow",
 	[1288972] = "red",
+	["berserk"] = {"orange","red","yellow"},
 	["stages"] = "cyan",
 })
 
@@ -113,6 +114,7 @@ BigWigs:AddSounds("Tracker Stillwind", {
 	[1288908] = "info",
 	[1288961] = "alert",
 	[1288972] = "long",
+	["berserk"] = "alarm",
 	["stages"] = "long",
 })
 
@@ -192,9 +194,6 @@ BigWigs:AddSounds("Nythus the Dreambound", {
 })
 
 BigWigs:AddColors("The Wild King", {
-	[1269045] = "orange",
-	[1269047] = "yellow",
-	--[1269048] = "purple",
 	[1269150] = "cyan",
 	[1269585] = "red",
 	[1269868] = "red",
@@ -202,9 +201,6 @@ BigWigs:AddColors("The Wild King", {
 })
 
 BigWigs:AddSounds("The Wild King", {
-	[1269045] = "alarm",
-	[1269047] = "long",
-	--[1269048] = "warning",
 	[1269150] = "long",
 	[1269585] = "alarm",
 	[1269868] = "warning",
@@ -212,11 +208,11 @@ BigWigs:AddSounds("The Wild King", {
 })
 
 BigWigs:AddColors("Onyxia", {
-
+	["stages"] = "cyan",
 })
 
 BigWigs:AddSounds("Onyxia", {
-
+	["stages"] = "long",
 })
 
 BigWigs:AddColors("Chillhowl", {
@@ -273,12 +269,14 @@ BigWigs:AddColors("Well of Sorrow", {
 	[1293400] = "yellow",
 	[1293569] = "orange",
 	[1311134] = "red",
+	["berserk"] = {"orange","red","yellow"},
 })
 
 BigWigs:AddSounds("Well of Sorrow", {
 	[1293400] = "long",
 	[1293569] = "alert",
 	[1311134] = "warning",
+	["berserk"] = "alarm",
 })
 
 BigWigs:AddColors("Ravus and Darlissa", {

@@ -14,8 +14,6 @@ mod:SetAllowWin(true)
 
 local castCollector = {}
 local longCastCheckTimers = {}
-local activeCastBarMsgs = {}
-local pullTime = 0
 local forceOfNatureCount = 1
 local hurricaneCount = 1
 local starsurgeCount = 1
@@ -33,19 +31,16 @@ local prevBaelinStun = 0
 local prevEmpoweringRoar = 0
 local prevForceOfNature = 0
 local prevTranquility = 0
-local prevHurricane = 0
-local prevHurricaneWasFallback = false
-local prevHurricaneAnnounce = 0
+local prevTranquilityWasFallback = false
+local lastHurricaneTime = 0
 local nextHurricaneTime = 0
-local hurricaneFallbackTime = 0
-local provisionalHurricaneCastBarID = nil
-local savedHurricaneState = nil
 local prevStarsurge = 0
 local prevStarsurgeAlert = 0
 local activeStarsurgeCastBarID = nil
 local activeStarsurgeCastStart = nil
+local activeStarsurgeCastBarMsg = nil
 local prevStarsurgeAlertBeforeCast = nil
-local hurricaneTimer = nil
+local tranquilityTimer = nil
 local direCatFormTimer = nil
 local direBearFormTimer = nil
 local baelinStunTimer = nil
@@ -114,7 +109,6 @@ end
 function mod:OnEncounterStart()
 	castCollector = {}
 	longCastCheckTimers = {}
-	activeCastBarMsgs = {}
 	forceOfNatureCount = 1
 	hurricaneCount = 1
 	starsurgeCount = 1
@@ -132,17 +126,15 @@ function mod:OnEncounterStart()
 	prevEmpoweringRoar = 0
 	prevForceOfNature = 0
 	prevTranquility = 0
-	prevHurricane = 0
-	prevHurricaneWasFallback = false
-	prevHurricaneAnnounce = 0
-	provisionalHurricaneCastBarID = nil
-	savedHurricaneState = nil
+	prevTranquilityWasFallback = false
+	lastHurricaneTime = 0
 	prevStarsurge = 0
 	prevStarsurgeAlert = 0
 	activeStarsurgeCastBarID = nil
 	activeStarsurgeCastStart = nil
+	activeStarsurgeCastBarMsg = nil
 	prevStarsurgeAlertBeforeCast = nil
-	hurricaneTimer = nil
+	tranquilityTimer = nil
 	direCatFormTimer = nil
 	direBearFormTimer = nil
 	baelinStunTimer = nil
@@ -150,9 +142,8 @@ function mod:OnEncounterStart()
 	ripTimer = nil
 	tigersFuryTimer = nil
 
-	pullTime = GetTime()
-	nextHurricaneTime = pullTime + 30.3
-	hurricaneFallbackTime = pullTime + 33.0
+	local now = GetTime()
+	nextHurricaneTime = now + 30.3
 
 	local catText = CL.count:format(self:GetRename(1289136), direCatFormCount)
 	self:CDBar(1289136, 5.0, catText) -- Dire Cat Form
@@ -166,10 +157,11 @@ function mod:OnEncounterStart()
 
 	local tranqText = CL.count:format(self:GetRename(1280634), tranquilityCount)
 	self:CDBar(1280634, 20.3, tranqText) -- Tranquility
+	tranquilityTimer = self:ScheduleTimer(function() self:Tranquility(true, 2.4) end, 23.0)
 
 	local hurricaneText = CL.count:format(self:GetRename(1289129), hurricaneCount)
-	self:CDBar(1289129, 30.0, hurricaneText) -- Hurricane
-	hurricaneTimer = self:ScheduleTimer(function() self:Hurricane(2.7, true) end, 33.0)
+	self:Bar(1289129, 30.3, hurricaneText) -- Hurricane
+	self:ScheduleTimer(function() self:Hurricane() end, 30.3)
 
 	local roarText = CL.count:format(self:GetRename(1289145), empoweringRoarCount)
 	self:Bar(1289145, 60.5, roarText) -- Empowering Roar
@@ -187,17 +179,14 @@ end
 -- Event Handlers
 --
 
-local function isInHurricaneWindow(castStart, prevHurricaneTime, expectedHurricaneTime, wasFallback)
-	if prevHurricaneTime == 0 then
-		return castStart >= pullTime + 29.9 and castStart <= pullTime + 31.2
-	end
-	if wasFallback and castStart >= prevHurricaneTime - 1.5 and castStart <= prevHurricaneTime + 4.5 then
+local function isNearHurricane(castStart)
+	if lastHurricaneTime > 0 and castStart >= lastHurricaneTime - 0.9 and castStart <= lastHurricaneTime + 1.3 then
 		return true
 	end
-	return castStart - prevHurricaneTime >= 32.5 and castStart >= expectedHurricaneTime - 1.1 and castStart <= expectedHurricaneTime + 0.5
+	return castStart >= nextHurricaneTime - 0.9 and castStart <= nextHurricaneTime + 1.3
 end
 
-local function clearCastEntry(castBarID)
+local function clearCastEntry(castBarID, isCancelled)
 	if not castBarID then return end
 	if longCastCheckTimers[castBarID] then
 		mod:CancelTimer(longCastCheckTimers[castBarID])
@@ -205,38 +194,16 @@ local function clearCastEntry(castBarID)
 	end
 	local castStart = castCollector[castBarID]
 	castCollector[castBarID] = nil
-	local barMsg = activeCastBarMsgs[castBarID]
-	if barMsg then
-		activeCastBarMsgs[castBarID] = nil
-		mod:StopCastBar(barMsg)
-	end
-	if activeStarsurgeCastBarID == castBarID or (castStart and activeStarsurgeCastStart and math.abs(castStart - activeStarsurgeCastStart) < 0.05) then
+	if isCancelled and (activeStarsurgeCastBarID == castBarID or (castStart and activeStarsurgeCastStart and math.abs(castStart - activeStarsurgeCastStart) < 0.05)) then
+		if activeStarsurgeCastBarMsg then
+			mod:StopCastBar(activeStarsurgeCastBarMsg)
+			activeStarsurgeCastBarMsg = nil
+		end
 		activeStarsurgeCastBarID = nil
 		activeStarsurgeCastStart = nil
 		if prevStarsurgeAlertBeforeCast then
 			prevStarsurgeAlert = prevStarsurgeAlertBeforeCast
 			prevStarsurgeAlertBeforeCast = nil
-		end
-	end
-	if provisionalHurricaneCastBarID == castBarID then
-		provisionalHurricaneCastBarID = nil
-		if savedHurricaneState then
-			prevHurricane = savedHurricaneState.prevHurricane
-			prevHurricaneWasFallback = savedHurricaneState.prevHurricaneWasFallback
-			nextHurricaneTime = savedHurricaneState.nextHurricaneTime
-			local targetFbTime = savedHurricaneState.fallbackTargetTime
-			savedHurricaneState = nil
-			if hurricaneTimer then
-				mod:CancelTimer(hurricaneTimer)
-				hurricaneTimer = nil
-			end
-			local nextBarMsg = CL.count:format(mod:GetRename(1289129), hurricaneCount)
-			mod:StopBar(nextBarMsg)
-			local now = GetTime()
-			local remainingFb = math.max(0.5, targetFbTime - now)
-			local fbOffset = prevHurricane == 0 and 2.7 or 2.5
-			hurricaneFallbackTime = now + remainingFb
-			hurricaneTimer = mod:ScheduleTimer(function() mod:Hurricane(fbOffset, true) end, remainingFb)
 		end
 	end
 end
@@ -245,7 +212,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	if not castBarID or not castGUID or castCollector[castBarID] or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 
 	castCollector[castBarID] = GetTime()
-	longCastCheckTimers[castBarID] = self:ScheduleTimer(function() self:CheckLongCast(castBarID, unit) end, 1.8)
+	longCastCheckTimers[castBarID] = self:ScheduleTimer(function() self:CheckLongCast(castBarID, unit) end, 2.0)
 end
 
 function mod:CheckLongCast(castBarID, unit)
@@ -257,63 +224,37 @@ function mod:CheckLongCast(castBarID, unit)
 		clearCastEntry(castBarID)
 		return
 	end
-	local checkPrevHurricane = savedHurricaneState and savedHurricaneState.prevHurricane or prevHurricane
-	local checkNextHurricane = savedHurricaneState and savedHurricaneState.nextHurricaneTime or nextHurricaneTime
-	local checkWasFallback = savedHurricaneState and savedHurricaneState.prevHurricaneWasFallback or prevHurricaneWasFallback
-	if isInHurricaneWindow(castStart, checkPrevHurricane, checkNextHurricane, checkWasFallback) then
-		if not provisionalHurricaneCastBarID then
-			savedHurricaneState = {
-				prevHurricane = prevHurricane,
-				prevHurricaneWasFallback = prevHurricaneWasFallback,
-				nextHurricaneTime = nextHurricaneTime,
-				fallbackTargetTime = hurricaneFallbackTime,
-			}
-			provisionalHurricaneCastBarID = castBarID
-			self:Hurricane(1.8, false, castBarID)
-		end
-	else
-		self:StarsurgeCast(castBarID, 1.8)
+	if isNearHurricane(castStart) then
+		clearCastEntry(castBarID)
+		return
 	end
+	self:StarsurgeCast(castBarID, 2.0)
 end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 	local castStart = castCollector[castBarID]
-	local isSameHurricane = provisionalHurricaneCastBarID == castBarID or (castStart and prevHurricane > 0 and math.abs(castStart - prevHurricane) < 0.25)
-	if isSameHurricane then
-		provisionalHurricaneCastBarID = nil
-		savedHurricaneState = nil
-	end
 	if activeStarsurgeCastBarID == castBarID or (castStart and activeStarsurgeCastStart and math.abs(castStart - activeStarsurgeCastStart) < 0.05) then
 		activeStarsurgeCastBarID = nil
 		activeStarsurgeCastStart = nil
+		activeStarsurgeCastBarMsg = nil
 		prevStarsurgeAlertBeforeCast = nil
 	end
-	activeCastBarMsgs[castBarID] = nil
 	clearCastEntry(castBarID)
 
-	if not castStart or isSameHurricane then return end
+	if not castStart or isNearHurricane(castStart) then return end
 	local castDuration = GetTime() - castStart
 	if castDuration >= 2.2 then
-		local checkPrevHurricane = savedHurricaneState and savedHurricaneState.prevHurricane or prevHurricane
-		local checkNextHurricane = savedHurricaneState and savedHurricaneState.nextHurricaneTime or nextHurricaneTime
-		local checkWasFallback = savedHurricaneState and savedHurricaneState.prevHurricaneWasFallback or prevHurricaneWasFallback
-		if isInHurricaneWindow(castStart, checkPrevHurricane, checkNextHurricane, checkWasFallback) then
-			provisionalHurricaneCastBarID = nil
-			savedHurricaneState = nil
-			self:Hurricane(castDuration, false)
-		else
-			self:StarsurgeLanded(castDuration)
-		end
+		self:StarsurgeLanded(castDuration)
 	end
 end
 
 function mod:UNIT_SPELLCAST_STOP(_, _, _, _, castBarID)
-	clearCastEntry(castBarID)
+	clearCastEntry(castBarID, true)
 end
 
 function mod:UNIT_SPELLCAST_INTERRUPTED(_, unit, _, _, interruptedBy, castBarID)
-	clearCastEntry(castBarID)
+	clearCastEntry(castBarID, true)
 	if interruptedBy and self:UnitLevel(unit) == -1 and UnitCanAttack("player", unit) then
 		self:Tranquility()
 	end
@@ -349,43 +290,21 @@ function mod:NAME_PLATE_UNIT_ADDED(_, unit)
 	end
 end
 
-function mod:Hurricane(elapsed, isFallback, castBarID)
-	elapsed = elapsed or 0
+function mod:Hurricane()
 	local now = GetTime()
-	local isResync = not isFallback and prevHurricaneWasFallback and prevHurricane > 0 and now - prevHurricane < 10
-	if not isResync and prevHurricane > 0 and now - prevHurricane < 20 then return end
-	if hurricaneTimer then
-		self:CancelTimer(hurricaneTimer)
-		hurricaneTimer = nil
-	end
-	prevHurricane = now - elapsed
-	prevHurricaneWasFallback = isFallback and true or false
-	nextHurricaneTime = prevHurricane + 34.0
+	lastHurricaneTime = now
+	nextHurricaneTime = now + 34.0
 
 	local rename = self:GetRename(1289129)
-	local silent = prevHurricaneAnnounce > 0 and now - prevHurricaneAnnounce < 8
-	if not silent then
-		prevHurricaneAnnounce = now
-		local msg = CL.count:format(rename, hurricaneCount)
-		self:StopBar(msg)
-		self:Message(1289129, "orange", msg)
-		self:PlaySound(1289129, "alarm")
-		hurricaneCount = hurricaneCount + 1
-	end
-	local remaining = 3 - elapsed
-	if not isFallback and remaining > 0.3 then
-		local castMsg = CL.count:format(rename, hurricaneCount - 1)
-		self:CastBar(1289129, remaining, castMsg)
-		if castBarID then
-			activeCastBarMsgs[castBarID] = castMsg
-		end
-	end
+	local msg = CL.count:format(rename, hurricaneCount)
+	self:StopBar(msg)
+	self:Message(1289129, "orange", msg)
+	self:CastBar(1289129, 3, msg)
+	self:PlaySound(1289129, "alarm")
+	hurricaneCount = hurricaneCount + 1
 	local nextText = CL.count:format(rename, hurricaneCount)
-	self:StopBar(nextText)
-	self:CDBar(1289129, 33.0 - elapsed, nextText)
-	local nextFbDelay = 36.5 - elapsed
-	hurricaneFallbackTime = now + nextFbDelay
-	hurricaneTimer = self:ScheduleTimer(function() self:Hurricane(2.5, true) end, nextFbDelay)
+	self:Bar(1289129, 34.0, nextText)
+	self:ScheduleTimer(function() self:Hurricane() end, 34.0)
 end
 
 function mod:StarsurgeCast(castBarID, elapsed)
@@ -404,9 +323,7 @@ function mod:StarsurgeCast(castBarID, elapsed)
 	local remaining = 3 - elapsed
 	if remaining > 0.3 then
 		self:CastBar(1280472, remaining, msg)
-		if castBarID then
-			activeCastBarMsgs[castBarID] = msg
-		end
+		activeStarsurgeCastBarMsg = msg
 	end
 	self:PlaySound(1280472, "alert")
 end
@@ -442,18 +359,43 @@ function mod:ForceOfNature()
 	self:PlaySound(1281765, "info")
 end
 
-function mod:Tranquility()
+function mod:Tranquility(isFallback, offset)
+	offset = offset or 0
 	local now = GetTime()
-	if prevTranquility > 0 and now - prevTranquility < 15 then return end
-	prevTranquility = now
+	local isResync = not isFallback and prevTranquilityWasFallback and prevTranquility > 0 and now - prevTranquility < 10
+	if not isResync and prevTranquility > 0 and now - prevTranquility < 15 then return end
+	if tranquilityTimer then
+		self:CancelTimer(tranquilityTimer)
+		tranquilityTimer = nil
+	end
+	prevTranquility = now - offset
+	prevTranquilityWasFallback = isFallback and true or false
 
 	local rename = self:GetRename(1280634)
+	if isResync then
+		local prevMsg = CL.count:format(rename, tranquilityCount - 1)
+		self:Message(1280634, "red", CL.interrupted:format(prevMsg))
+		local nextText = CL.count:format(rename, tranquilityCount)
+		self:StopBar(nextText)
+		self:CDBar(1280634, {20.0, nil, 10}, nextText)
+		tranquilityTimer = self:ScheduleTimer(function() self:Tranquility(true, 2.7) end, 24.0)
+		return
+	end
+
 	local msg = CL.count:format(rename, tranquilityCount)
 	self:StopBar(msg)
-	self:Message(1280634, "red", CL.interrupted:format(msg))
+	if not isFallback then
+		self:Message(1280634, "red", CL.interrupted:format(msg))
+	end
 	tranquilityCount = tranquilityCount + 1
 	local nextText = CL.count:format(rename, tranquilityCount)
-	self:CDBar(1280634, {20.0, nil, 10}, nextText)
+	if isFallback then
+		self:CDBar(1280634, {20.5 - offset, nil, 10}, nextText)
+		tranquilityTimer = self:ScheduleTimer(function() self:Tranquility(true, 2.7) end, 24.5 - offset)
+	else
+		self:CDBar(1280634, {20.0, nil, 10}, nextText)
+		tranquilityTimer = self:ScheduleTimer(function() self:Tranquility(true, 2.7) end, 24.0)
+	end
 end
 
 function mod:DireCatForm(offset)
