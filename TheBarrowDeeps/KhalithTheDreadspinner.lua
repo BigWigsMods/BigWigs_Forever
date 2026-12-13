@@ -119,7 +119,7 @@ function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit, _, _, castBarID)
 	local castStart = lastCastStartByUnit[unit]
 	lastCastStartByUnit[unit] = nil
 	if (prevFixate == 0 or now - prevFixate >= 20.0) or (castStart and now - castStart <= 2.0 and now - prevFixate >= 1.0) then
-		self:Fixate()
+		self:Fixate(unit)
 	end
 end
 
@@ -141,7 +141,7 @@ function mod:CheckCoiledGallows(castBarID, unit)
 		return
 	end
 	castHandled[castBarID] = 1308194
-	self:CoiledGallows(castBarID, GetTime() - castStart)
+	self:CoiledGallows(castBarID, GetTime() - castStart, unit)
 end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
@@ -159,15 +159,15 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	local castDuration = now - castStart
 	if castDuration >= 3.1 then
 		if prevCoiledGallows == 0 or castStart - prevCoiledGallows > 2 then
-			self:CoiledGallows(nil, castDuration)
+			self:CoiledGallows(nil, castDuration, unit)
 		end
 	elseif castDuration >= 1.1 then
 		if prevDreadfulPierce == 0 or now - prevDreadfulPierce > 10 then
-			self:DreadfulPierce(castDuration)
+			self:DreadfulPierce(castDuration, unit)
 		end
 	elseif castDuration >= 0.4 and castDuration < 1.0 then
 		if prevCoiledGallows == 0 or castStart - prevCoiledGallows > 2 then
-			self:CoiledGallows(nil, castDuration)
+			self:CoiledGallows(nil, castDuration, unit)
 		end
 	end
 end
@@ -186,7 +186,7 @@ function mod:UNIT_SPELLCAST_INTERRUPTED(_, unit, _, _, _, castBarID)
 	clearCastEntry(castBarID)
 end
 
-function mod:DreadfulPierce(offset)
+function mod:DreadfulPierce(offset, unit)
 	offset = offset or 0
 	local now = GetTime()
 	if prevDreadfulPierce > 0 and now - prevDreadfulPierce < 10 then return end
@@ -195,27 +195,27 @@ function mod:DreadfulPierce(offset)
 	local rename = self:GetRename(1292327)
 	local msg = CL.count:format(rename, dreadfulPierceCount)
 	self:StopBar(msg)
-	self:Message(1292327, "purple", msg)
+	self:SecretTargetMessage(1292327, "purple", unit, msg)
 	dreadfulPierceCount = dreadfulPierceCount + 1
 	local nextText = CL.count:format(rename, dreadfulPierceCount)
 	self:CDBar(1292327, {12.1 - offset, nil, 10}, nextText)
 	self:PlaySound(1292327, "info")
 end
 
-function mod:Fixate()
+function mod:Fixate(unit)
 	prevFixate = GetTime()
 
 	local rename = self:GetRename(1308207)
 	local msg = CL.count:format(rename, fixateCount)
 	self:StopBar(msg)
-	self:Message(1308207, "yellow", msg)
+	self:SecretTargetMessage(1308207, "yellow", unit, msg)
 	fixateCount = fixateCount + 1
 	local nextText = CL.count:format(rename, fixateCount)
 	self:CDBar(1308207, {21.0, nil, 10}, nextText)
 	self:PlaySound(1308207, "info")
 end
 
-function mod:CoiledGallows(castBarID, offset)
+function mod:CoiledGallows(castBarID, offset, unit)
 	offset = offset or 0
 	local now = GetTime()
 	local castStart = now - offset
@@ -224,7 +224,7 @@ function mod:CoiledGallows(castBarID, offset)
 
 	local rename = self:GetRename(1308194)
 	local msg = CL.count:format(rename, coiledGallowsCount)
-	self:Message(1308194, "red", msg)
+	self:SecretTargetMessage(1308194, "red", unit, msg)
 	if castBarID then
 		local remaining = 4 - offset
 		if remaining > 0.3 then

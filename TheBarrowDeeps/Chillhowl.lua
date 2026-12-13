@@ -198,7 +198,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	elseif (prevSnowlderToss == 0 and now - pullTime < 13.0) or (prevSnowlderToss > 0 and now - prevSnowlderToss < 18.0) or (prevFrigidSquall > 0 and now - prevFrigidSquall < 16.5) then
 		castHandled[castBarID] = 1302623
 		activeCastHandled = 1302623
-		self:RimeSlam(0)
+		self:RimeSlam(0, unit)
 	else
 		self:ScheduleCallback(1302770, 1.25, function() self:CheckSnowlder() end)
 	end
@@ -241,7 +241,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 			end
 		else
 			if prevRimeSlam == 0 or now - prevRimeSlam > 6 then
-				self:RimeSlam(castDuration)
+				self:RimeSlam(castDuration, unit)
 			end
 		end
 	end
@@ -255,7 +255,7 @@ function mod:UNIT_SPELLCAST_INTERRUPTED(_, _, _, _, _, castBarID)
 	clearCastEntry(castBarID)
 end
 
-function mod:RimeSlam(offset)
+function mod:RimeSlam(offset, unit)
 	offset = offset or 0
 	local now = GetTime()
 	if prevRimeSlam > 0 and now - prevRimeSlam < 6 then return end
@@ -264,7 +264,7 @@ function mod:RimeSlam(offset)
 	local rename = self:GetRename(1302623)
 	local msg = CL.count:format(rename, rimeSlamCount)
 	self:StopBar(msg)
-	self:Message(1302623, "purple", msg)
+	self:SecretTargetMessage(1302623, "purple", unit, msg)
 	rimeSlamCount = rimeSlamCount + 1
 	local nextText = CL.count:format(rename, rimeSlamCount)
 	self:CDBar(1302623, 9.0 - offset, nextText)

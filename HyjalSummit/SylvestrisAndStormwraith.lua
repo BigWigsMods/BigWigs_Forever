@@ -166,7 +166,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	if prevChargedShot > 0 and now - prevChargedShot < 13.5 then
 		castHandled[castBarID] = 1272758
 		activeCastHandled = 1272758
-		self:Ricochet(0)
+		self:Ricochet(0, unit)
 	else
 		self:ScheduleCallback(1272771, 2.2, function() self:CheckChargedShot() end)
 	end
@@ -197,7 +197,7 @@ function mod:CheckChargedShot()
 		castHandled[trackedCastBarID] = 1272771
 	end
 	local elapsed = GetTime() - activeCastStart
-	self:ChargedShot(elapsed)
+	self:ChargedShot(elapsed, activeUnit)
 end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
@@ -214,9 +214,9 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if castStart and not wasHandled then
 		local castDuration = GetTime() - castStart
 		if castDuration >= 3.2 then
-			self:ChargedShot(castDuration)
+			self:ChargedShot(castDuration, unit)
 		elseif castDuration >= 1.5 and castDuration < 2.8 then
-			self:Ricochet(castDuration)
+			self:Ricochet(castDuration, unit)
 		end
 	end
 end
@@ -229,7 +229,7 @@ function mod:UNIT_SPELLCAST_INTERRUPTED(_, _, _, _, _, castBarID)
 	clearCastEntry(castBarID)
 end
 
-function mod:ChargedShot(elapsed)
+function mod:ChargedShot(elapsed, unit)
 	elapsed = elapsed or 0
 	local now = GetTime()
 	if prevChargedShot > 0 and now - prevChargedShot < 12 then return end
@@ -238,7 +238,7 @@ function mod:ChargedShot(elapsed)
 
 	local msg = CL.count:format(self:GetRename(1272771), chargedShotCount)
 	self:StopBar(msg)
-	self:Message(1272771, "purple", msg)
+	self:SecretTargetMessage(1272771, "purple", unit, msg)
 	chargedShotCount = chargedShotCount + 1
 	local nextText = CL.count:format(self:GetRename(1272771), chargedShotCount)
 	self:CDBar(1272771, {14.1 - elapsed, nil, 10}, nextText)
@@ -252,7 +252,7 @@ function mod:ChargedShot(elapsed)
 	self:PlaySound(1272771, "warning")
 end
 
-function mod:Ricochet(elapsed)
+function mod:Ricochet(elapsed, unit)
 	elapsed = elapsed or 0
 	local now = GetTime()
 	if prevRicochet > 0 and now - prevRicochet < 6 then return end
@@ -260,7 +260,7 @@ function mod:Ricochet(elapsed)
 
 	local msg = CL.count:format(self:GetRename(1272758), ricochetCount)
 	self:StopBar(msg)
-	self:Message(1272758, "red", msg)
+	self:SecretTargetMessage(1272758, "red", unit, msg)
 	local remaining = 2 - elapsed
 	if remaining > 0.3 then
 		self:CastBar(1272758, remaining, msg)

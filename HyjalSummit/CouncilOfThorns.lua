@@ -210,7 +210,7 @@ function mod:CheckLongCast(castBarID, unit)
 		clearCastEntry(castBarID)
 		return
 	end
-	self:StarsurgeCast(castBarID, 2.0)
+	self:StarsurgeCast(castBarID, 2.0, unit)
 end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
@@ -227,7 +227,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castStart or isNearHurricane(castStart) then return end
 	local castDuration = GetTime() - castStart
 	if castDuration >= 2.2 then
-		self:StarsurgeLanded(castDuration)
+		self:StarsurgeLanded(castDuration, unit)
 	end
 end
 
@@ -289,7 +289,7 @@ function mod:Hurricane()
 	self:ScheduleCallback(1289129, 34.0, function() self:Hurricane() end)
 end
 
-function mod:StarsurgeCast(castBarID, elapsed)
+function mod:StarsurgeCast(castBarID, elapsed, unit)
 	elapsed = elapsed or 0
 	local now = GetTime()
 	if prevStarsurgeAlert > 0 and now - prevStarsurgeAlert < 15 then return end
@@ -301,7 +301,7 @@ function mod:StarsurgeCast(castBarID, elapsed)
 	local rename = self:GetRename(1280472)
 	local msg = CL.count:format(rename, starsurgeCount)
 	self:StopBar(msg)
-	self:Message(1280472, "red", msg)
+	self:SecretTargetMessage(1280472, "red", unit, msg)
 	local remaining = 3 - elapsed
 	if remaining > 0.3 then
 		self:CastBar(1280472, remaining, msg)
@@ -310,7 +310,7 @@ function mod:StarsurgeCast(castBarID, elapsed)
 	self:PlaySound(1280472, "alert")
 end
 
-function mod:StarsurgeLanded(elapsed)
+function mod:StarsurgeLanded(elapsed, unit)
 	elapsed = elapsed or 0
 	local now = GetTime()
 	if prevStarsurge > 0 and now - prevStarsurge < 15 then return end
@@ -321,7 +321,7 @@ function mod:StarsurgeLanded(elapsed)
 	self:StopBar(msg)
 	if prevStarsurgeAlert == 0 or now - prevStarsurgeAlert >= 5 then
 		prevStarsurgeAlert = now - elapsed
-		self:Message(1280472, "red", msg)
+		self:SecretTargetMessage(1280472, "red", unit, msg)
 		self:PlaySound(1280472, "alert")
 	end
 	starsurgeCount = starsurgeCount + 1

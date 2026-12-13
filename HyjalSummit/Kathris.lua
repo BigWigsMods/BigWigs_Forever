@@ -228,7 +228,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 		end
 	elseif castDuration >= 1.2 and castDuration < 1.8 then -- Shrouding Bolt (1.5s)
 		if now - prevShroudingBolt > 12 then
-			self:ShroudingBolt(castDuration)
+			self:ShroudingBolt(castDuration, unit)
 		end
 	end
 end
@@ -237,13 +237,13 @@ function mod:UNIT_SPELLCAST_STOP(_, _, _, _, castBarID)
 	clearCastEntry(castBarID)
 end
 
-function mod:ShroudingBolt(offset)
+function mod:ShroudingBolt(offset, unit)
 	offset = offset or 0
 	prevShroudingBolt = GetTime() - offset
 
 	local msg = CL.count:format(self:GetRename(1269404), shroudingBoltCount)
 	self:StopBar(msg)
-	self:Message(1269404, "purple", msg)
+	self:SecretTargetMessage(1269404, "purple", unit, msg)
 	shroudingBoltCount = shroudingBoltCount + 1
 	self:PlaySound(1269404, "info")
 end

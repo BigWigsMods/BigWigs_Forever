@@ -223,7 +223,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		elseif lunarFireInStage == 0 and elapsed >= 8.5 and elapsed < 13.5 then
 			activeCastHandled = 1270650
 			castHandled[castBarID] = 1270650
-			self:LunarFire(0)
+			self:LunarFire(0, false, unit)
 		elseif starfallInStage == 0 and elapsed >= 13.5 and elapsed < 20 then
 			activeCastHandled = 1286114
 			castHandled[castBarID] = 1286114
@@ -239,7 +239,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		elseif lunarFireInStage == 1 and elapsed >= 39 and elapsed < 46 then
 			activeCastHandled = 1270650
 			castHandled[castBarID] = 1270650
-			self:LunarFire(0)
+			self:LunarFire(0, false, unit)
 		elseif lunarMarkInStage == 2 and now - prevLunarMark >= 19.5 and now - prevLunarMark < 24 and now - prevStarfall < 17.5 then
 			activeCastHandled = 1271351
 			castHandled[castBarID] = 1271351
@@ -293,7 +293,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		elseif umbralFireInStage < 2 and now - prevUmbralMark >= 7 and now - prevUmbralMark < 14 and now - prevUmbralFire > 25 then
 			activeCastHandled = 1270651
 			castHandled[castBarID] = 1270651
-			self:UmbralFire(0)
+			self:UmbralFire(0, false, unit)
 		elseif prevUmbralMarkWasFallback and umbralMarkInStage < 2 and now - prevUmbralMark < 4 then
 			activeCastHandled = 1271352
 			castHandled[castBarID] = 1271352
@@ -342,13 +342,13 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 			if lunarMarkInStage < 3 and now - prevLunarMark > 15 and ((lunarMarkInStage == 0 and castElapsed < 8.5) or (lunarMarkInStage == 1 and castElapsed >= 24 and castElapsed < 31) or (lunarMarkInStage == 2 and castStart - prevLunarMark >= 19.5 and castStart - prevLunarMark < 24 and castStart - prevStarfall < 17.5)) then
 				self:LunarMark(castDuration)
 			elseif lunarFireInStage < 2 and now - prevLunarFire > 25 and ((lunarFireInStage == 0 and castElapsed >= 8.5 and castElapsed < 13.5) or (lunarFireInStage == 1 and castElapsed >= 39 and castElapsed < 46)) then
-				self:LunarFire(castDuration)
+				self:LunarFire(castDuration, false, unit)
 			end
 		else
 			if (umbralMarkInStage == 0 and castStart - stage2StartTime < 12) or (umbralMarkInStage == 1 and castStart - prevUmbralMark >= 28) then
 				self:UmbralMark(castDuration)
 			elseif umbralFireInStage < 2 and castStart - prevUmbralMark >= 7 and castStart - prevUmbralMark < 14 and castStart - prevUmbralFire > 25 then
-				self:UmbralFire(castDuration)
+				self:UmbralFire(castDuration, false, unit)
 			end
 		end
 	end
@@ -404,7 +404,7 @@ function mod:LunarMark(offset, isFallback)
 	self:PlaySound(1271351, "alert")
 end
 
-function mod:LunarFire(offset, isFallback)
+function mod:LunarFire(offset, isFallback, unit)
 	offset = offset or 0
 	prevLunarFire = GetTime() - offset
 	prevLunarFireWasFallback = isFallback and true or false
@@ -412,7 +412,7 @@ function mod:LunarFire(offset, isFallback)
 
 	local msg = CL.count:format(self:GetRename(1270650), lunarFireCount)
 	self:StopBar(msg)
-	self:Message(1270650, "purple", msg)
+	self:SecretTargetMessage(1270650, "purple", unit, msg)
 	lunarFireCount = lunarFireCount + 1
 	lunarFireInStage = lunarFireInStage + 1
 	if lunarFireInStage < 2 then
@@ -539,7 +539,7 @@ function mod:UmbralMark(offset, isFallback)
 	self:PlaySound(1271352, "alert")
 end
 
-function mod:UmbralFire(offset, isFallback)
+function mod:UmbralFire(offset, isFallback, unit)
 	offset = offset or 0
 	prevUmbralFire = GetTime() - offset
 	prevUmbralFireWasFallback = isFallback and true or false
@@ -547,7 +547,7 @@ function mod:UmbralFire(offset, isFallback)
 
 	local msg = CL.count:format(self:GetRename(1270651), umbralFireCount)
 	self:StopBar(msg)
-	self:Message(1270651, "purple", msg)
+	self:SecretTargetMessage(1270651, "purple", unit, msg)
 	umbralFireCount = umbralFireCount + 1
 	umbralFireInStage = umbralFireInStage + 1
 	if umbralFireInStage < 2 then

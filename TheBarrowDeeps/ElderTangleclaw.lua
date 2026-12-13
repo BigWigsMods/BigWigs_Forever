@@ -126,7 +126,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	castCollector[castBarID] = now
 
 	if prevChainLightning == 0 or now - prevChainLightning > 8 then
-		self:ChainLightning(0)
+		self:ChainLightning(0, unit)
 	end
 end
 
@@ -141,7 +141,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if castStart then
 		local now = GetTime()
 		if prevChainLightning == 0 or now - prevChainLightning > 8 then
-			self:ChainLightning(now - castStart)
+			self:ChainLightning(now - castStart, unit)
 		end
 	end
 end
@@ -167,7 +167,7 @@ function mod:CHAT_MSG_MONSTER_YELL()
 	end
 end
 
-function mod:ChainLightning(offset)
+function mod:ChainLightning(offset, unit)
 	offset = offset or 0
 	local now = GetTime()
 	if prevChainLightning > 0 and now - prevChainLightning < 8 then return end
@@ -177,7 +177,7 @@ function mod:ChainLightning(offset)
 	local rename = self:GetRename(1302131)
 	local msg = CL.count:format(rename, chainLightningCount)
 	self:StopBar(msg)
-	self:Message(1302131, "orange", msg)
+	self:SecretTargetMessage(1302131, "orange", unit, msg)
 	local remaining = 3 - offset
 	if remaining > 0.3 then
 		self:CastBar(1302131, remaining, msg)
