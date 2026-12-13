@@ -13,14 +13,6 @@ mod:SetStage(1)
 -- Locals
 --
 
-local GUARD_SCAN_UNITS = {
-	"target", "focus", "mouseover",
-	"nameplate1", "nameplate2", "nameplate3", "nameplate4", "nameplate5", "nameplate6", "nameplate7", "nameplate8", "nameplate9", "nameplate10",
-	"nameplate11", "nameplate12", "nameplate13", "nameplate14", "nameplate15", "nameplate16", "nameplate17", "nameplate18", "nameplate19", "nameplate20",
-	"nameplate21", "nameplate22", "nameplate23", "nameplate24", "nameplate25", "nameplate26", "nameplate27", "nameplate28", "nameplate29", "nameplate30",
-	"nameplate31", "nameplate32", "nameplate33", "nameplate34", "nameplate35", "nameplate36", "nameplate37", "nameplate38", "nameplate39", "nameplate40",
-}
-
 local BOSS_CAST_CALLBACK_ID = 1
 local STAGE2_CALLBACK_ID = 2
 
@@ -279,15 +271,10 @@ function mod:UNIT_HEALTH(_, unit)
 			end
 		end
 	end
-	for i = 1, #GUARD_SCAN_UNITS do -- XXX add a helper API to prototype
-		local scanUnit = GUARD_SCAN_UNITS[i]
-		if UnitExists(scanUnit) and self:UnitLevel(scanUnit) == 61 and not UnitIsDead(scanUnit) and UnitCanAttack("player", scanUnit) then
-			return
-		end
-	end
-	for groupUnit in self:IterateGroup(true) do -- XXX add a helper API to prototype without concatenation
-		local scanUnit = groupUnit .. "target"
-		if UnitExists(scanUnit) and self:UnitLevel(scanUnit) == 61 and not UnitIsDead(scanUnit) and UnitCanAttack("player", scanUnit) then
+	local targetList, count = self:GetTargetList()
+	for i = 1, count do
+		local scanUnit = targetList[i]
+		if UnitCanAttack("player", scanUnit) and self:UnitLevel(scanUnit) == 61 and not UnitIsDead(scanUnit) then
 			return
 		end
 	end
