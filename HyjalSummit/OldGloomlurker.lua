@@ -21,8 +21,6 @@ local prevGruesomeWail = 0
 local prevCastStart = 0
 local prevBeseechTheMists = 0
 local prevBeseechTheMistsWasFallback = false
-local beseechTheMistsTimer = nil
-local mournfulBlowTimer = nil
 
 --------------------------------------------------------------------------------
 -- Localization
@@ -69,8 +67,6 @@ function mod:OnEncounterStart()
 	prevCastStart = 0
 	prevBeseechTheMists = 0
 	prevBeseechTheMistsWasFallback = false
-	beseechTheMistsTimer = nil
-	mournfulBlowTimer = nil
 
 	local gruesomeWailText = CL.count:format(self:GetRename(1271848), gruesomeWailCount)
 	local beseechTheMistsText = CL.count:format(self:GetRename(1315307), beseechTheMistsCount)
@@ -80,8 +76,8 @@ function mod:OnEncounterStart()
 	self:Bar(1315307, 30.3, beseechTheMistsText) -- Beseech the Mists
 	self:Bar(1306438, 35.2, mournfulBlowText) -- Mournful Blow
 
-	beseechTheMistsTimer = self:ScheduleTimer(function() self:BeseechTheMists(2.3, false, true) end, 32.7)
-	mournfulBlowTimer = self:ScheduleTimer(function() self:MournfulBlow() end, 35.2)
+	self:ScheduleCallback(1315307, 32.7, function() self:BeseechTheMists(2.3, false, true) end)
+	self:ScheduleCallback(1306438, 35.2, function() self:MournfulBlow() end)
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
@@ -172,10 +168,6 @@ function mod:BeseechTheMists(offset, silent, isFallback)
 	local now = GetTime()
 	prevBeseechTheMists = now - offset
 	prevBeseechTheMistsWasFallback = isFallback and true or false
-	if beseechTheMistsTimer then
-		self:CancelTimer(beseechTheMistsTimer)
-		beseechTheMistsTimer = nil
-	end
 
 	if not silent then
 		local msg = CL.count:format(self:GetRename(1315307), beseechTheMistsCount)
@@ -190,19 +182,14 @@ function mod:BeseechTheMists(offset, silent, isFallback)
 
 	local nextBeseechTheMistsText = CL.count:format(self:GetRename(1315307), beseechTheMistsCount)
 	self:Bar(1315307, 43.7 - offset, nextBeseechTheMistsText)
-	beseechTheMistsTimer = self:ScheduleTimer(function() self:BeseechTheMists(3.9, false, true) end, 47.6 - offset)
+	self:ScheduleCallback(1315307, 47.6 - offset, function() self:BeseechTheMists(3.9, false, true) end)
 end
 
 function mod:MournfulBlow()
-	if mournfulBlowTimer then
-		self:CancelTimer(mournfulBlowTimer)
-		mournfulBlowTimer = nil
-	end
-
 	local msg = CL.count:format(self:GetRename(1306438), mournfulBlowCount)
 	self:StopBar(msg)
 	mournfulBlowCount = mournfulBlowCount + 1
 	local nextMournfulBlowText = CL.count:format(self:GetRename(1306438), mournfulBlowCount)
 	self:Bar(1306438, 35.2, nextMournfulBlowText)
-	mournfulBlowTimer = self:ScheduleTimer(function() self:MournfulBlow() end, 35.2)
+	self:ScheduleCallback(1306438, 35.2, function() self:MournfulBlow() end)
 end

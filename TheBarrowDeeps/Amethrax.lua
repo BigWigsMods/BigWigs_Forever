@@ -13,13 +13,14 @@ mod:SetStage(1)
 -- Locals
 --
 
+local TRANSITION_CALLBACK_ID = 1
+
 local castCollector = {}
 local castHandled = {}
 local activeCastStart = nil
 local activeCastUnits = {}
 local activeCastHandled = nil
 local activeCastBarMsg = nil
-local transitionCheckTimer = nil
 local stageStartTime = 0
 local pullTime = 0
 local geodePulseCount = 1
@@ -86,7 +87,6 @@ function mod:OnEncounterStart()
 	activeCastUnits = {}
 	activeCastHandled = nil
 	activeCastBarMsg = nil
-	transitionCheckTimer = nil
 	geodePulseCount = 1
 	crystalBreakerCount = 1
 	attunementCount = 1
@@ -119,10 +119,7 @@ local function clearCastEntry(castBarID)
 	castCollector[castBarID] = nil
 	castHandled[castBarID] = nil
 	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		if transitionCheckTimer then
-			mod:CancelTimer(transitionCheckTimer)
-			transitionCheckTimer = nil
-		end
+		mod:CancelCallback(TRANSITION_CALLBACK_ID)
 		for trackedCastBarID in next, activeCastUnits do
 			castCollector[trackedCastBarID] = nil
 			castHandled[trackedCastBarID] = nil
@@ -188,7 +185,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 			activeCastHandled = 1305867
 			self:GeodePulse(0)
 		else
-			transitionCheckTimer = self:ScheduleTimer(function() self:CheckStageTransition() end, 2.2)
+			self:ScheduleCallback(TRANSITION_CALLBACK_ID, 2.2, function() self:CheckStageTransition() end)
 		end
 	else
 		if now - stageStartTime < 25.5 or (prevExpulsion == 0 and now - pullTime < 59.8) or (prevExpulsion > 0 and now - prevExpulsion < 59.8) then
@@ -196,13 +193,12 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 			activeCastHandled = 1322304
 			self:CrystalBreaker(0)
 		else
-			transitionCheckTimer = self:ScheduleTimer(function() self:CheckStageTransition() end, 1.35)
+			self:ScheduleCallback(TRANSITION_CALLBACK_ID, 1.35, function() self:CheckStageTransition() end)
 		end
 	end
 end
 
 function mod:CheckStageTransition()
-	transitionCheckTimer = nil
 	if not activeCastStart or activeCastHandled then return end
 	if not getActiveCastUnit() then
 		if activeCastBarMsg then

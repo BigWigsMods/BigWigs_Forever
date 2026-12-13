@@ -13,17 +13,16 @@ mod:SetStage(1)
 -- Locals
 --
 
+local BEAST_FORM_END_CALLBACK_ID = 1
+local STAGE2_CALLBACK_ID = 2
+
 local castCollector = {}
 local castHandled = {}
-local savageSlamCheckTimer = nil
-local wildFormCheckTimer = nil
 local activeCastStart = nil
 local activeCastUnits = {}
 local activeCastHandled = nil
 local inBeastForm = false
 local beastFormStartTime = 0
-local beastFormEndTimer = nil
-local stage2Timer = nil
 local prevBeastFormEnd = 0
 local prevModelChange = 0
 local wildFormPending = false
@@ -89,15 +88,11 @@ end
 function mod:OnEncounterStart()
 	castCollector = {}
 	castHandled = {}
-	savageSlamCheckTimer = nil
-	wildFormCheckTimer = nil
 	activeCastStart = nil
 	activeCastUnits = {}
 	activeCastHandled = nil
 	inBeastForm = false
 	beastFormStartTime = 0
-	beastFormEndTimer = nil
-	stage2Timer = nil
 	prevBeastFormEnd = 0
 	prevModelChange = 0
 	wildFormPending = false
@@ -126,14 +121,8 @@ local function clearCastEntry(castBarID)
 	castCollector[castBarID] = nil
 	castHandled[castBarID] = nil
 	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		if savageSlamCheckTimer then
-			mod:CancelTimer(savageSlamCheckTimer)
-			savageSlamCheckTimer = nil
-		end
-		if wildFormCheckTimer then
-			mod:CancelTimer(wildFormCheckTimer)
-			wildFormCheckTimer = nil
-		end
+		mod:CancelCallback(1269868)
+		mod:CancelCallback(1269150)
 		if activeSavageSlamCastBarMsg then
 			mod:StopCastBar(activeSavageSlamCastBarMsg)
 			activeSavageSlamCastBarMsg = nil
@@ -162,7 +151,6 @@ local function getActiveCastUnit()
 end
 
 function mod:BeastFormEnded()
-	beastFormEndTimer = nil
 	inBeastForm = false
 	prevBeastFormEnd = GetTime()
 	if pendingSavageSlamBarMsg then
@@ -187,17 +175,11 @@ function mod:UNIT_MODEL_CHANGED(_, unit)
 		if not UnitExists(unit.."target") then
 			inBeastForm = true
 			beastFormStartTime = now
-			if beastFormEndTimer then
-				self:CancelTimer(beastFormEndTimer)
-			end
-			beastFormEndTimer = self:ScheduleTimer(function() self:BeastFormEnded() end, 31.0)
+			self:ScheduleCallback(BEAST_FORM_END_CALLBACK_ID, 31.0, function() self:BeastFormEnded() end)
 		end
 	else
 		local formElapsed = now - beastFormStartTime
-		if beastFormEndTimer then
-			self:CancelTimer(beastFormEndTimer)
-			beastFormEndTimer = nil
-		end
+		self:CancelCallback(BEAST_FORM_END_CALLBACK_ID)
 		inBeastForm = false
 		prevBeastFormEnd = now
 		if pendingSavageSlamBarMsg then
@@ -262,20 +244,16 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		activeCastHandled = true
 		self:SavageSlam(0)
 	else
-		savageSlamCheckTimer = self:ScheduleTimer(function() self:CheckLateSavageSlam() end, 2.3)
-		wildFormCheckTimer = self:ScheduleTimer(function() self:CheckWildForm() end, 3.2)
+		self:ScheduleCallback(1269868, 2.3, function() self:CheckLateSavageSlam() end)
+		self:ScheduleCallback(1269150, 3.2, function() self:CheckWildForm() end)
 	end
 end
 
 function mod:CheckLateSavageSlam()
-	savageSlamCheckTimer = nil
 	if not activeCastStart or activeCastHandled or self:GetStage() ~= 1 then return end
 	local activeUnit = getActiveCastUnit()
 	if not activeUnit then
-		if wildFormCheckTimer then
-			self:CancelTimer(wildFormCheckTimer)
-			wildFormCheckTimer = nil
-		end
+		self:CancelCallback(1269150)
 		activeCastStart = nil
 		activeCastHandled = nil
 		activeCastUnits = {}
@@ -288,23 +266,16 @@ function mod:CheckLateSavageSlam()
 		for trackedCastBarID in next, activeCastUnits do
 			castHandled[trackedCastBarID] = true
 		end
-		if wildFormCheckTimer then
-			self:CancelTimer(wildFormCheckTimer)
-			wildFormCheckTimer = nil
-		end
+		self:CancelCallback(1269150)
 		local elapsed = GetTime() - activeCastStart
 		self:SavageSlam(elapsed)
 	end
 end
 
 function mod:CheckWildForm()
-	wildFormCheckTimer = nil
 	if not activeCastStart or self:GetStage() ~= 1 or wildFormStarted then return end
 	if not getActiveCastUnit() then
-		if savageSlamCheckTimer then
-			self:CancelTimer(savageSlamCheckTimer)
-			savageSlamCheckTimer = nil
-		end
+		self:CancelCallback(1269868)
 		activeCastStart = nil
 		activeCastHandled = nil
 		activeCastUnits = {}
@@ -339,16 +310,10 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 				inBeastForm = true
 				beastFormStartTime = now
 				prevModelChange = now
-				if beastFormEndTimer then
-					self:CancelTimer(beastFormEndTimer)
-				end
-				beastFormEndTimer = self:ScheduleTimer(function() self:BeastFormEnded() end, 31.0)
+				self:ScheduleCallback(BEAST_FORM_END_CALLBACK_ID, 31.0, function() self:BeastFormEnded() end)
 			end
 		elseif castDuration >= 1.7 and castDuration < 2.3 and inBeastForm then
-			if beastFormEndTimer then
-				self:CancelTimer(beastFormEndTimer)
-				beastFormEndTimer = nil
-			end
+			self:CancelCallback(BEAST_FORM_END_CALLBACK_ID)
 			inBeastForm = false
 			prevBeastFormEnd = now
 			if pendingSavageSlamBarMsg then
@@ -403,10 +368,7 @@ function mod:WildForm(elapsed)
 	elapsed = elapsed or 0
 	wildFormStarted = true
 	wildFormPending = false
-	if beastFormEndTimer then
-		self:CancelTimer(beastFormEndTimer)
-		beastFormEndTimer = nil
-	end
+	self:CancelCallback(BEAST_FORM_END_CALLBACK_ID)
 	inBeastForm = false
 	if pendingSavageSlamBarMsg then
 		self:StopBar(pendingSavageSlamBarMsg)
@@ -427,7 +389,7 @@ function mod:WildForm(elapsed)
 		self:CastBar(1269150, remaining, rename)
 		local screechRename = self:GetRename(1269585)
 		self:Bar(1269585, remaining + 0.8, screechRename) -- Dreadful Screech
-		stage2Timer = self:ScheduleTimer(function() self:Stage2() end, remaining)
+		self:ScheduleCallback(STAGE2_CALLBACK_ID, remaining, function() self:Stage2() end)
 	else
 		self:Stage2()
 	end
@@ -435,10 +397,7 @@ end
 
 function mod:Stage2()
 	if self:GetStage() == 2 then return end
-	if stage2Timer then
-		self:CancelTimer(stage2Timer)
-		stage2Timer = nil
-	end
+	self:CancelCallback(STAGE2_CALLBACK_ID)
 	self:SetStage(2)
 
 	local stage2Text = self:GetRename("stages", 1)
@@ -447,7 +406,7 @@ function mod:Stage2()
 
 	local screechRename = self:GetRename(1269585)
 	self:Bar(1269585, 0.8, screechRename) -- Dreadful Screech
-	self:ScheduleTimer(function() self:DreadfulScreech() end, 0.8)
+	self:ScheduleCallback(1269585, 0.8, function() self:DreadfulScreech() end)
 end
 
 function mod:DreadfulScreech()

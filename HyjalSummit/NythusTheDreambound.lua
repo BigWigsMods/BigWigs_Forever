@@ -14,8 +14,6 @@ mod:SetAllowWin(true)
 
 local castCollector = {}
 local castHandled = {}
-local breathCheckTimer = nil
-local dreamCheckTimer = nil
 local activeCastStart = nil
 local activeCastUnits = {}
 local activeCastHandled = nil
@@ -33,7 +31,6 @@ local prevCrushingBrambles = 0
 local prevModelChange = 0
 local inUnstableDream = false
 local unstableDreamAppliedTime = 0
-local dreamlessWakingTimer = nil
 
 --------------------------------------------------------------------------------
 -- Localization
@@ -84,8 +81,6 @@ end
 function mod:OnEncounterStart()
 	castCollector = {}
 	castHandled = {}
-	breathCheckTimer = nil
-	dreamCheckTimer = nil
 	activeCastStart = nil
 	activeCastUnits = {}
 	activeCastHandled = nil
@@ -102,7 +97,6 @@ function mod:OnEncounterStart()
 	prevModelChange = 0
 	inUnstableDream = false
 	unstableDreamAppliedTime = 0
-	dreamlessWakingTimer = nil
 
 	pullTime = GetTime()
 
@@ -139,14 +133,8 @@ local function clearCastEntry(castBarID)
 	castCollector[castBarID] = nil
 	castHandled[castBarID] = nil
 	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		if breathCheckTimer then
-			mod:CancelTimer(breathCheckTimer)
-			breathCheckTimer = nil
-		end
-		if dreamCheckTimer then
-			mod:CancelTimer(dreamCheckTimer)
-			dreamCheckTimer = nil
-		end
+		mod:CancelCallback(1315237)
+		mod:CancelCallback(1270643)
 		for trackedCastBarID in next, activeCastUnits do
 			castCollector[trackedCastBarID] = nil
 			castHandled[trackedCastBarID] = nil
@@ -221,20 +209,16 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		self:EmeraldLightning(0)
 	else
 		if outsideDreamWindow then
-			breathCheckTimer = self:ScheduleTimer(function() self:CheckBreath() end, 2.25)
+			self:ScheduleCallback(1315237, 2.25, function() self:CheckBreath() end)
 		end
-		dreamCheckTimer = self:ScheduleTimer(function() self:CheckUnstableDream() end, 3.35)
+		self:ScheduleCallback(1270643, 3.35, function() self:CheckUnstableDream() end)
 	end
 end
 
 function mod:CheckBreath()
-	breathCheckTimer = nil
 	if not activeCastStart or activeCastHandled then return end
 	if not getActiveCastUnit() then
-		if dreamCheckTimer then
-			self:CancelTimer(dreamCheckTimer)
-			dreamCheckTimer = nil
-		end
+		self:CancelCallback(1270643)
 		if activeCastBarMsg then
 			self:StopCastBar(activeCastBarMsg)
 			activeCastBarMsg = nil
@@ -255,13 +239,9 @@ function mod:CheckBreath()
 end
 
 function mod:CheckUnstableDream()
-	dreamCheckTimer = nil
 	if not activeCastStart then return end
 	if not getActiveCastUnit() then
-		if breathCheckTimer then
-			self:CancelTimer(breathCheckTimer)
-			breathCheckTimer = nil
-		end
+		self:CancelCallback(1315237)
 		if activeCastBarMsg then
 			self:StopCastBar(activeCastBarMsg)
 			activeCastBarMsg = nil
@@ -323,10 +303,7 @@ function mod:UNIT_MODEL_CHANGED(_, unit)
 		end
 		local dreamlessRename = self:GetRename(1270648)
 		self:Bar(1270648, 30.0, dreamlessRename)
-		if dreamlessWakingTimer then
-			self:CancelTimer(dreamlessWakingTimer)
-		end
-		dreamlessWakingTimer = self:ScheduleTimer(function() self:DreamlessWaking(1.0) end, 31.0)
+		self:ScheduleCallback(1270648, 31.0, function() self:DreamlessWaking(1.0) end)
 	elseif now - unstableDreamAppliedTime >= 20 then
 		inUnstableDream = false
 		self:DreamlessWaking()
@@ -414,19 +391,13 @@ function mod:UnstableDream(elapsed)
 
 	local dreamlessRename = self:GetRename(1270648)
 	self:Bar(1270648, 35.0 - elapsed, dreamlessRename)
-	if dreamlessWakingTimer then
-		self:CancelTimer(dreamlessWakingTimer)
-	end
-	dreamlessWakingTimer = self:ScheduleTimer(function() self:DreamlessWaking(1.0) end, 36.0 - elapsed)
+	self:ScheduleCallback(1270648, 36.0 - elapsed, function() self:DreamlessWaking(1.0) end)
 	self:PlaySound(1270643, "long")
 end
 
 function mod:DreamlessWaking(offset)
 	offset = offset or 0
-	if dreamlessWakingTimer then
-		self:CancelTimer(dreamlessWakingTimer)
-		dreamlessWakingTimer = nil
-	end
+	self:CancelCallback(1270648)
 	inUnstableDream = false
 	prevLightning = 0
 	prevBreath = 0

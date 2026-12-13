@@ -12,8 +12,9 @@ mod:SetAllowWin(true)
 -- Locals
 --
 
+local BAELIN_STUN_CALLBACK_ID = 1
+
 local castCollector = {}
-local longCastCheckTimers = {}
 local forceOfNatureCount = 1
 local hurricaneCount = 1
 local starsurgeCount = 1
@@ -40,13 +41,6 @@ local activeStarsurgeCastBarID = nil
 local activeStarsurgeCastStart = nil
 local activeStarsurgeCastBarMsg = nil
 local prevStarsurgeAlertBeforeCast = nil
-local tranquilityTimer = nil
-local direCatFormTimer = nil
-local direBearFormTimer = nil
-local baelinStunTimer = nil
-local empoweringRoarTimer = nil
-local ripTimer = nil
-local tigersFuryTimer = nil
 
 --------------------------------------------------------------------------------
 -- Localization
@@ -108,7 +102,6 @@ end
 
 function mod:OnEncounterStart()
 	castCollector = {}
-	longCastCheckTimers = {}
 	forceOfNatureCount = 1
 	hurricaneCount = 1
 	starsurgeCount = 1
@@ -134,20 +127,13 @@ function mod:OnEncounterStart()
 	activeStarsurgeCastStart = nil
 	activeStarsurgeCastBarMsg = nil
 	prevStarsurgeAlertBeforeCast = nil
-	tranquilityTimer = nil
-	direCatFormTimer = nil
-	direBearFormTimer = nil
-	baelinStunTimer = nil
-	empoweringRoarTimer = nil
-	ripTimer = nil
-	tigersFuryTimer = nil
 
 	local now = GetTime()
 	nextHurricaneTime = now + 30.3
 
 	local catText = CL.count:format(self:GetRename(1289136), direCatFormCount)
 	self:CDBar(1289136, 5.0, catText) -- Dire Cat Form
-	direCatFormTimer = self:ScheduleTimer(function() self:DireCatForm(0.7) end, 6.7)
+	self:ScheduleCallback(1289136, 6.7, function() self:DireCatForm(0.7) end)
 
 	local addsText = CL.count:format(self:GetRename(1281765), forceOfNatureCount)
 	self:CDBar(1281765, 22.0, addsText) -- Force of Nature
@@ -157,15 +143,15 @@ function mod:OnEncounterStart()
 
 	local tranqText = CL.count:format(self:GetRename(1280634), tranquilityCount)
 	self:CDBar(1280634, 20.3, tranqText) -- Tranquility
-	tranquilityTimer = self:ScheduleTimer(function() self:Tranquility(true, 2.4) end, 23.0)
+	self:ScheduleCallback(1280634, 23.0, function() self:Tranquility(true, 2.4) end)
 
 	local hurricaneText = CL.count:format(self:GetRename(1289129), hurricaneCount)
 	self:Bar(1289129, 30.3, hurricaneText) -- Hurricane
-	self:ScheduleTimer(function() self:Hurricane() end, 30.3)
+	self:ScheduleCallback(1289129, 30.3, function() self:Hurricane() end)
 
 	local roarText = CL.count:format(self:GetRename(1289145), empoweringRoarCount)
 	self:Bar(1289145, 60.5, roarText) -- Empowering Roar
-	empoweringRoarTimer = self:ScheduleTimer(function() self:EmpoweringRoar() end, 61.8)
+	self:ScheduleCallback(1289145, 61.8, function() self:EmpoweringRoar() end)
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
@@ -188,10 +174,7 @@ end
 
 local function clearCastEntry(castBarID, isCancelled)
 	if not castBarID then return end
-	if longCastCheckTimers[castBarID] then
-		mod:CancelTimer(longCastCheckTimers[castBarID])
-		longCastCheckTimers[castBarID] = nil
-	end
+	mod:CancelCallback(castBarID)
 	local castStart = castCollector[castBarID]
 	castCollector[castBarID] = nil
 	if isCancelled and (activeStarsurgeCastBarID == castBarID or (castStart and activeStarsurgeCastStart and math.abs(castStart - activeStarsurgeCastStart) < 0.05)) then
@@ -212,11 +195,10 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	if not castBarID or not castGUID or castCollector[castBarID] or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 
 	castCollector[castBarID] = GetTime()
-	longCastCheckTimers[castBarID] = self:ScheduleTimer(function() self:CheckLongCast(castBarID, unit) end, 2.0)
+	self:ScheduleCallback(castBarID, 2.0, function() self:CheckLongCast(castBarID, unit) end)
 end
 
 function mod:CheckLongCast(castBarID, unit)
-	longCastCheckTimers[castBarID] = nil
 	local castStart = castCollector[castBarID]
 	if not castStart then return end
 	local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
@@ -304,7 +286,7 @@ function mod:Hurricane()
 	hurricaneCount = hurricaneCount + 1
 	local nextText = CL.count:format(rename, hurricaneCount)
 	self:Bar(1289129, 34.0, nextText)
-	self:ScheduleTimer(function() self:Hurricane() end, 34.0)
+	self:ScheduleCallback(1289129, 34.0, function() self:Hurricane() end)
 end
 
 function mod:StarsurgeCast(castBarID, elapsed)
@@ -364,10 +346,6 @@ function mod:Tranquility(isFallback, offset)
 	local now = GetTime()
 	local isResync = not isFallback and prevTranquilityWasFallback and prevTranquility > 0 and now - prevTranquility < 10
 	if not isResync and prevTranquility > 0 and now - prevTranquility < 15 then return end
-	if tranquilityTimer then
-		self:CancelTimer(tranquilityTimer)
-		tranquilityTimer = nil
-	end
 	prevTranquility = now - offset
 	prevTranquilityWasFallback = isFallback and true or false
 
@@ -378,7 +356,7 @@ function mod:Tranquility(isFallback, offset)
 		local nextText = CL.count:format(rename, tranquilityCount)
 		self:StopBar(nextText)
 		self:CDBar(1280634, {20.0, nil, 10}, nextText)
-		tranquilityTimer = self:ScheduleTimer(function() self:Tranquility(true, 2.7) end, 24.0)
+		self:ScheduleCallback(1280634, 24.0, function() self:Tranquility(true, 2.7) end)
 		return
 	end
 
@@ -391,10 +369,10 @@ function mod:Tranquility(isFallback, offset)
 	local nextText = CL.count:format(rename, tranquilityCount)
 	if isFallback then
 		self:CDBar(1280634, {20.5 - offset, nil, 10}, nextText)
-		tranquilityTimer = self:ScheduleTimer(function() self:Tranquility(true, 2.7) end, 24.5 - offset)
+		self:ScheduleCallback(1280634, 24.5 - offset, function() self:Tranquility(true, 2.7) end)
 	else
 		self:CDBar(1280634, {20.0, nil, 10}, nextText)
-		tranquilityTimer = self:ScheduleTimer(function() self:Tranquility(true, 2.7) end, 24.0)
+		self:ScheduleCallback(1280634, 24.0, function() self:Tranquility(true, 2.7) end)
 	end
 end
 
@@ -404,26 +382,8 @@ function mod:DireCatForm(offset)
 	if prevDireCatForm > 0 and now - prevDireCatForm < 20 then return end
 	prevDireCatForm = now - offset
 	baelinState = "cat"
-	if direCatFormTimer then
-		self:CancelTimer(direCatFormTimer)
-		direCatFormTimer = nil
-	end
-	if direBearFormTimer then
-		self:CancelTimer(direBearFormTimer)
-		direBearFormTimer = nil
-	end
-	if baelinStunTimer then
-		self:CancelTimer(baelinStunTimer)
-		baelinStunTimer = nil
-	end
-	if ripTimer then
-		self:CancelTimer(ripTimer)
-		ripTimer = nil
-	end
-	if tigersFuryTimer then
-		self:CancelTimer(tigersFuryTimer)
-		tigersFuryTimer = nil
-	end
+	self:CancelCallback(1289136)
+	self:CancelCallback(BAELIN_STUN_CALLBACK_ID)
 
 	local catRename = self:GetRename(1289136)
 	local msg = CL.count:format(catRename, direCatFormCount)
@@ -433,17 +393,17 @@ function mod:DireCatForm(offset)
 	local bearRename = self:GetRename(1289137)
 	local nextBearText = CL.count:format(bearRename, direBearFormCount)
 	self:Bar(1289137, 30.0 - offset, nextBearText)
-	direBearFormTimer = self:ScheduleTimer(function() self:DireBearForm(0.8) end, 30.8 - offset)
+	self:ScheduleCallback(1289137, 30.8 - offset, function() self:DireBearForm(0.8) end)
 
 	local ripText = CL.count:format(self:GetRename(1289141), ripCount)
 	self:StopBar(ripText)
 	self:Bar(1289141, 10.9 - offset, ripText)
-	ripTimer = self:ScheduleTimer(function() self:Rip() end, 10.9 - offset)
+	self:ScheduleCallback(1289141, 10.9 - offset, function() self:Rip() end)
 
 	local tigersFuryText = CL.count:format(self:GetRename(1289238), tigersFuryCount)
 	self:StopBar(tigersFuryText)
 	self:Bar(1289238, 15.8 - offset, tigersFuryText)
-	tigersFuryTimer = self:ScheduleTimer(function() self:TigersFury() end, 15.8 - offset)
+	self:ScheduleCallback(1289238, 15.8 - offset, function() self:TigersFury() end)
 
 	self:PlaySound(1289136, "info")
 end
@@ -454,30 +414,9 @@ function mod:DireBearForm(offset)
 	if prevDireBearForm > 0 and now - prevDireBearForm < 20 then return end
 	prevDireBearForm = now - offset
 	baelinState = "bear"
-	if direBearFormTimer then
-		self:CancelTimer(direBearFormTimer)
-		direBearFormTimer = nil
-	end
-	if direCatFormTimer then
-		self:CancelTimer(direCatFormTimer)
-		direCatFormTimer = nil
-	end
-	if baelinStunTimer then
-		self:CancelTimer(baelinStunTimer)
-		baelinStunTimer = nil
-	end
-	if empoweringRoarTimer then
-		self:CancelTimer(empoweringRoarTimer)
-		empoweringRoarTimer = nil
-	end
-	if ripTimer then
-		self:CancelTimer(ripTimer)
-		ripTimer = nil
-	end
-	if tigersFuryTimer then
-		self:CancelTimer(tigersFuryTimer)
-		tigersFuryTimer = nil
-	end
+	self:CancelCallback(1289137)
+	self:CancelCallback(1289141)
+	self:CancelCallback(1289238)
 	self:StopBar(CL.count:format(self:GetRename(1289141), ripCount))
 	self:StopBar(CL.count:format(self:GetRename(1289238), tigersFuryCount))
 
@@ -489,13 +428,13 @@ function mod:DireBearForm(offset)
 	local catRename = self:GetRename(1289136)
 	local nextCatText = CL.count:format(catRename, direCatFormCount)
 	self:CDBar(1289136, 40.0 - offset, nextCatText)
-	direCatFormTimer = self:ScheduleTimer(function() self:DireCatForm(1.6) end, 42.0 - offset)
-	baelinStunTimer = self:ScheduleTimer(function() self:BaelinStun(0.6) end, 30.6 - offset)
+	self:ScheduleCallback(1289136, 42.0 - offset, function() self:DireCatForm(1.6) end)
+	self:ScheduleCallback(BAELIN_STUN_CALLBACK_ID, 30.6 - offset, function() self:BaelinStun(0.6) end)
 
 	local roarText = CL.count:format(self:GetRename(1289145), empoweringRoarCount)
 	self:StopBar(roarText)
 	self:Bar(1289145, 25.8 - offset, roarText)
-	empoweringRoarTimer = self:ScheduleTimer(function() self:EmpoweringRoar() end, 25.8 - offset)
+	self:ScheduleCallback(1289145, 25.8 - offset, function() self:EmpoweringRoar() end)
 
 	self:PlaySound(1289137, "info")
 end
@@ -506,29 +445,18 @@ function mod:BaelinStun(offset)
 	if prevBaelinStun > 0 and now - prevBaelinStun < 20 then return end
 	prevBaelinStun = now - offset
 	baelinState = "human"
-	if baelinStunTimer then
-		self:CancelTimer(baelinStunTimer)
-		baelinStunTimer = nil
-	end
-	if direCatFormTimer then
-		self:CancelTimer(direCatFormTimer)
-		direCatFormTimer = nil
-	end
+	self:CancelCallback(BAELIN_STUN_CALLBACK_ID)
 
 	local nextCatText = CL.count:format(self:GetRename(1289136), direCatFormCount)
 	self:StopBar(nextCatText)
 	self:CDBar(1289136, 10.0 - offset, nextCatText)
-	direCatFormTimer = self:ScheduleTimer(function() self:DireCatForm(1.2) end, 11.6 - offset)
+	self:ScheduleCallback(1289136, 11.6 - offset, function() self:DireCatForm(1.2) end)
 end
 
 function mod:EmpoweringRoar()
 	local now = GetTime()
 	if prevEmpoweringRoar > 0 and now - prevEmpoweringRoar < 30 then return end
 	prevEmpoweringRoar = now
-	if empoweringRoarTimer then
-		self:CancelTimer(empoweringRoarTimer)
-		empoweringRoarTimer = nil
-	end
 
 	local rename = self:GetRename(1289145)
 	local msg = CL.count:format(rename, empoweringRoarCount)
@@ -537,12 +465,11 @@ function mod:EmpoweringRoar()
 	empoweringRoarCount = empoweringRoarCount + 1
 	local nextText = CL.count:format(rename, empoweringRoarCount)
 	self:Bar(1289145, 70.4, nextText)
-	empoweringRoarTimer = self:ScheduleTimer(function() self:EmpoweringRoar() end, 70.4)
+	self:ScheduleCallback(1289145, 70.4, function() self:EmpoweringRoar() end)
 	self:PlaySound(1289145, "long")
 end
 
 function mod:Rip()
-	ripTimer = nil
 	local msg = CL.count:format(self:GetRename(1289141), ripCount)
 	self:StopBar(msg)
 	self:Message(1289141, "purple", msg)
@@ -551,7 +478,6 @@ function mod:Rip()
 end
 
 function mod:TigersFury()
-	tigersFuryTimer = nil
 	local msg = CL.count:format(self:GetRename(1289238), tigersFuryCount)
 	self:StopBar(msg)
 	self:Message(1289238, "orange", msg)

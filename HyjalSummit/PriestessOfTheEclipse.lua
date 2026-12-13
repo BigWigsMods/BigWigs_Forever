@@ -13,6 +13,9 @@ mod:SetStage(1)
 -- Locals
 --
 
+local STAGE1_CALLBACK_ID = 1
+local STAGE2_CALLBACK_ID = 2
+
 local castCollector = {}
 local castHandled = {}
 local activeCastStart = nil
@@ -47,16 +50,6 @@ local prevLunarCascade = 0
 local prevUmbralMark = 0
 local prevUmbralFire = 0
 local prevSingularity = 0
-local lunarMarkTimer = nil
-local lunarFireTimer = nil
-local starfallTimer = nil
-local astralBulwarkTimer = nil
-local lunarCascadeTimer = nil
-local stage2Timer = nil
-local umbralMarkTimer = nil
-local umbralFireTimer = nil
-local singularityTimer = nil
-local stage1Timer = nil
 
 --------------------------------------------------------------------------------
 -- Localization
@@ -131,10 +124,10 @@ local function startStage1Timers(offset)
 	mod:Bar(1286114, 15.6 - offset, starfallText) -- Starfall
 	mod:Bar(1271632, 60.6 - offset, astralBulwarkText) -- Astral Bulwark
 
-	lunarMarkTimer = mod:ScheduleTimer(function() mod:LunarMark(1.5, true) end, 7.4 - offset)
-	lunarFireTimer = mod:ScheduleTimer(function() mod:LunarFire(1.5, true) end, 12.3 - offset)
-	starfallTimer = mod:ScheduleTimer(function() mod:Starfall(1.5, true) end, 17.1 - offset)
-	astralBulwarkTimer = mod:ScheduleTimer(function() mod:AstralBulwark(1.5) end, 62.1 - offset)
+	mod:ScheduleCallback(1271351, 7.4 - offset, function() mod:LunarMark(1.5, true) end)
+	mod:ScheduleCallback(1270650, 12.3 - offset, function() mod:LunarFire(1.5, true) end)
+	mod:ScheduleCallback(1286114, 17.1 - offset, function() mod:Starfall(1.5, true) end)
+	mod:ScheduleCallback(1271632, 62.1 - offset, function() mod:AstralBulwark(1.5) end)
 end
 
 function mod:OnEncounterStart()
@@ -172,16 +165,6 @@ function mod:OnEncounterStart()
 	prevStarfallWasFallback = false
 	prevUmbralMarkWasFallback = false
 	prevUmbralFireWasFallback = false
-	lunarMarkTimer = nil
-	lunarFireTimer = nil
-	starfallTimer = nil
-	astralBulwarkTimer = nil
-	lunarCascadeTimer = nil
-	stage2Timer = nil
-	umbralMarkTimer = nil
-	umbralFireTimer = nil
-	singularityTimer = nil
-	stage1Timer = nil
 	self:SetStage(1)
 
 	startStage1Timers(0)
@@ -278,37 +261,25 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 			castHandled[castBarID] = 1271351
 			prevLunarMark = now
 			prevLunarMarkWasFallback = false
-			if lunarMarkTimer then
-				self:CancelTimer(lunarMarkTimer)
-				lunarMarkTimer = nil
-			end
 			local nextLunarMarkText = CL.count:format(self:GetRename(1271351), lunarMarkCount)
 			self:Bar(1271351, 21.9, nextLunarMarkText)
-			lunarMarkTimer = self:ScheduleTimer(function() self:LunarMark(1.5, true) end, 23.4)
+			self:ScheduleCallback(1271351, 23.4, function() self:LunarMark(1.5, true) end)
 		elseif prevLunarFireWasFallback and lunarFireInStage < 2 and now - prevLunarFire < 3.5 then
 			activeCastHandled = 1270650
 			castHandled[castBarID] = 1270650
 			prevLunarFire = now
 			prevLunarFireWasFallback = false
-			if lunarFireTimer then
-				self:CancelTimer(lunarFireTimer)
-				lunarFireTimer = nil
-			end
 			local nextLunarFireText = CL.count:format(self:GetRename(1270650), lunarFireCount)
 			self:Bar(1270650, 31.6, nextLunarFireText)
-			lunarFireTimer = self:ScheduleTimer(function() self:LunarFire(1.5, true) end, 33.1)
+			self:ScheduleCallback(1270650, 33.1, function() self:LunarFire(1.5, true) end)
 		elseif prevStarfallWasFallback and starfallInStage < 3 and now - prevStarfall < 3.5 then
 			activeCastHandled = 1286114
 			castHandled[castBarID] = 1286114
 			prevStarfall = now
 			prevStarfallWasFallback = false
-			if starfallTimer then
-				self:CancelTimer(starfallTimer)
-				starfallTimer = nil
-			end
 			local nextStarfallText = CL.count:format(self:GetRename(1286114), starfallCount)
 			self:Bar(1286114, 18.2, nextStarfallText)
-			starfallTimer = self:ScheduleTimer(function() self:Starfall(1.5, true) end, 19.7)
+			self:ScheduleCallback(1286114, 19.7, function() self:Starfall(1.5, true) end)
 		end
 	else
 		if now - stage2StartTime >= 58 then
@@ -328,25 +299,17 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 			castHandled[castBarID] = 1271352
 			prevUmbralMark = now
 			prevUmbralMarkWasFallback = false
-			if umbralMarkTimer then
-				self:CancelTimer(umbralMarkTimer)
-				umbralMarkTimer = nil
-			end
 			local nextUmbralMarkText = CL.count:format(self:GetRename(1271352), umbralMarkCount)
 			self:Bar(1271352, 31.6, nextUmbralMarkText)
-			umbralMarkTimer = self:ScheduleTimer(function() self:UmbralMark(1.5, true) end, 33.1)
+			self:ScheduleCallback(1271352, 33.1, function() self:UmbralMark(1.5, true) end)
 		elseif prevUmbralFireWasFallback and umbralFireInStage < 2 and now - prevUmbralFire < 4 then
 			activeCastHandled = 1270651
 			castHandled[castBarID] = 1270651
 			prevUmbralFire = now
 			prevUmbralFireWasFallback = false
-			if umbralFireTimer then
-				self:CancelTimer(umbralFireTimer)
-				umbralFireTimer = nil
-			end
 			local nextUmbralFireText = CL.count:format(self:GetRename(1270651), umbralFireCount)
 			self:Bar(1270651, 31.6, nextUmbralFireText)
-			umbralFireTimer = self:ScheduleTimer(function() self:UmbralFire(1.5, true) end, 33.1)
+			self:ScheduleCallback(1270651, 33.1, function() self:UmbralFire(1.5, true) end)
 		end
 	end
 end
@@ -418,10 +381,7 @@ function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, unit, _, _, _, castBarID)
 
 	local now = GetTime()
 	if self:GetStage() == 1 and prevLunarCascade > 0 and now - prevLunarCascade >= 8 then
-		if stage2Timer then
-			self:CancelTimer(stage2Timer)
-		end
-		stage2Timer = self:ScheduleTimer(function() self:StartStage2() end, 1.0)
+		self:ScheduleCallback(STAGE2_CALLBACK_ID, 1.0, function() self:StartStage2() end)
 	end
 end
 
@@ -429,10 +389,7 @@ function mod:LunarMark(offset, isFallback)
 	offset = offset or 0
 	prevLunarMark = GetTime() - offset
 	prevLunarMarkWasFallback = isFallback and true or false
-	if lunarMarkTimer then
-		self:CancelTimer(lunarMarkTimer)
-		lunarMarkTimer = nil
-	end
+	self:CancelCallback(1271351)
 
 	local msg = CL.count:format(self:GetRename(1271351), lunarMarkCount)
 	self:StopBar(msg)
@@ -442,7 +399,7 @@ function mod:LunarMark(offset, isFallback)
 	if lunarMarkInStage < 3 then
 		local nextLunarMarkText = CL.count:format(self:GetRename(1271351), lunarMarkCount)
 		self:Bar(1271351, 21.9 - offset, nextLunarMarkText)
-		lunarMarkTimer = self:ScheduleTimer(function() self:LunarMark(1.5, true) end, 23.4 - offset)
+		self:ScheduleCallback(1271351, 23.4 - offset, function() self:LunarMark(1.5, true) end)
 	end
 	self:PlaySound(1271351, "alert")
 end
@@ -451,10 +408,7 @@ function mod:LunarFire(offset, isFallback)
 	offset = offset or 0
 	prevLunarFire = GetTime() - offset
 	prevLunarFireWasFallback = isFallback and true or false
-	if lunarFireTimer then
-		self:CancelTimer(lunarFireTimer)
-		lunarFireTimer = nil
-	end
+	self:CancelCallback(1270650)
 
 	local msg = CL.count:format(self:GetRename(1270650), lunarFireCount)
 	self:StopBar(msg)
@@ -464,7 +418,7 @@ function mod:LunarFire(offset, isFallback)
 	if lunarFireInStage < 2 then
 		local nextLunarFireText = CL.count:format(self:GetRename(1270650), lunarFireCount)
 		self:Bar(1270650, 31.6 - offset, nextLunarFireText)
-		lunarFireTimer = self:ScheduleTimer(function() self:LunarFire(1.5, true) end, 33.1 - offset)
+		self:ScheduleCallback(1270650, 33.1 - offset, function() self:LunarFire(1.5, true) end)
 	end
 	self:PlaySound(1270650, "info")
 end
@@ -473,10 +427,7 @@ function mod:Starfall(offset, isFallback)
 	offset = offset or 0
 	prevStarfall = GetTime() - offset
 	prevStarfallWasFallback = isFallback and true or false
-	if starfallTimer then
-		self:CancelTimer(starfallTimer)
-		starfallTimer = nil
-	end
+	self:CancelCallback(1286114)
 
 	local msg = CL.count:format(self:GetRename(1286114), starfallCount)
 	self:StopBar(msg)
@@ -489,7 +440,7 @@ function mod:Starfall(offset, isFallback)
 	if starfallInStage < 3 then
 		local nextStarfallText = CL.count:format(self:GetRename(1286114), starfallCount)
 		self:Bar(1286114, 18.2 - offset, nextStarfallText)
-		starfallTimer = self:ScheduleTimer(function() self:Starfall(1.5, true) end, 19.7 - offset)
+		self:ScheduleCallback(1286114, 19.7 - offset, function() self:Starfall(1.5, true) end)
 	end
 	self:PlaySound(1286114, "alarm")
 end
@@ -497,22 +448,10 @@ end
 function mod:AstralBulwark(offset)
 	offset = offset or 0
 	prevAstralBulwark = GetTime() - offset
-	if lunarMarkTimer then
-		self:CancelTimer(lunarMarkTimer)
-		lunarMarkTimer = nil
-	end
-	if lunarFireTimer then
-		self:CancelTimer(lunarFireTimer)
-		lunarFireTimer = nil
-	end
-	if starfallTimer then
-		self:CancelTimer(starfallTimer)
-		starfallTimer = nil
-	end
-	if astralBulwarkTimer then
-		self:CancelTimer(astralBulwarkTimer)
-		astralBulwarkTimer = nil
-	end
+	self:CancelCallback(1271351)
+	self:CancelCallback(1270650)
+	self:CancelCallback(1286114)
+	self:CancelCallback(1271632)
 	local lunarMarkText = CL.count:format(self:GetRename(1271351), lunarMarkCount)
 	local lunarFireText = CL.count:format(self:GetRename(1270650), lunarFireCount)
 	local starfallText = CL.count:format(self:GetRename(1286114), starfallCount)
@@ -531,21 +470,15 @@ function mod:AstralBulwark(offset)
 
 	local lunarCascadeText = CL.count:format(self:GetRename(1288388), lunarCascadeCount)
 	self:Bar(1288388, 3.6 - offset, lunarCascadeText)
-	lunarCascadeTimer = self:ScheduleTimer(function() self:LunarCascade(1.5) end, 5.1 - offset)
-	if stage2Timer then
-		self:CancelTimer(stage2Timer)
-	end
-	stage2Timer = self:ScheduleTimer(function() self:StartStage2() end, 14.6 - offset)
+	self:ScheduleCallback(1288388, 5.1 - offset, function() self:LunarCascade(1.5) end)
+	self:ScheduleCallback(STAGE2_CALLBACK_ID, 14.6 - offset, function() self:StartStage2() end)
 	self:PlaySound(1271632, "long")
 end
 
 function mod:LunarCascade(offset)
 	offset = offset or 0
 	prevLunarCascade = GetTime() - offset
-	if lunarCascadeTimer then
-		self:CancelTimer(lunarCascadeTimer)
-		lunarCascadeTimer = nil
-	end
+	self:CancelCallback(1288388)
 
 	local msg = CL.count:format(self:GetRename(1288388), lunarCascadeCount)
 	self:StopBar(msg)
@@ -560,18 +493,9 @@ end
 
 function mod:StartStage2()
 	if self:GetStage() == 2 then return end
-	if astralBulwarkTimer then
-		self:CancelTimer(astralBulwarkTimer)
-		astralBulwarkTimer = nil
-	end
-	if lunarCascadeTimer then
-		self:CancelTimer(lunarCascadeTimer)
-		lunarCascadeTimer = nil
-	end
-	if stage2Timer then
-		self:CancelTimer(stage2Timer)
-		stage2Timer = nil
-	end
+	self:CancelCallback(1271632)
+	self:CancelCallback(1288388)
+	self:CancelCallback(STAGE2_CALLBACK_ID)
 	activeCastStart = nil
 	activeCastHandled = nil
 	umbralMarkInStage = 0
@@ -591,19 +515,16 @@ function mod:StartStage2()
 	self:Bar(1271352, 6.0, umbralMarkText) -- Umbral Mark
 	self:Bar(1270651, 15.7, umbralFireText) -- Umbral Fire
 	self:Bar(1293989, 64.3, singularityText) -- Singularity
-	umbralMarkTimer = self:ScheduleTimer(function() self:UmbralMark(1.5, true) end, 7.5)
-	umbralFireTimer = self:ScheduleTimer(function() self:UmbralFire(1.5, true) end, 17.2)
-	singularityTimer = self:ScheduleTimer(function() self:Singularity(1.5) end, 65.8)
+	self:ScheduleCallback(1271352, 7.5, function() self:UmbralMark(1.5, true) end)
+	self:ScheduleCallback(1270651, 17.2, function() self:UmbralFire(1.5, true) end)
+	self:ScheduleCallback(1293989, 65.8, function() self:Singularity(1.5) end)
 end
 
 function mod:UmbralMark(offset, isFallback)
 	offset = offset or 0
 	prevUmbralMark = GetTime() - offset
 	prevUmbralMarkWasFallback = isFallback and true or false
-	if umbralMarkTimer then
-		self:CancelTimer(umbralMarkTimer)
-		umbralMarkTimer = nil
-	end
+	self:CancelCallback(1271352)
 
 	local msg = CL.count:format(self:GetRename(1271352), umbralMarkCount)
 	self:StopBar(msg)
@@ -613,7 +534,7 @@ function mod:UmbralMark(offset, isFallback)
 	if umbralMarkInStage < 2 then
 		local nextUmbralMarkText = CL.count:format(self:GetRename(1271352), umbralMarkCount)
 		self:Bar(1271352, 31.6 - offset, nextUmbralMarkText)
-		umbralMarkTimer = self:ScheduleTimer(function() self:UmbralMark(1.5, true) end, 33.1 - offset)
+		self:ScheduleCallback(1271352, 33.1 - offset, function() self:UmbralMark(1.5, true) end)
 	end
 	self:PlaySound(1271352, "alert")
 end
@@ -622,10 +543,7 @@ function mod:UmbralFire(offset, isFallback)
 	offset = offset or 0
 	prevUmbralFire = GetTime() - offset
 	prevUmbralFireWasFallback = isFallback and true or false
-	if umbralFireTimer then
-		self:CancelTimer(umbralFireTimer)
-		umbralFireTimer = nil
-	end
+	self:CancelCallback(1270651)
 
 	local msg = CL.count:format(self:GetRename(1270651), umbralFireCount)
 	self:StopBar(msg)
@@ -635,7 +553,7 @@ function mod:UmbralFire(offset, isFallback)
 	if umbralFireInStage < 2 then
 		local nextUmbralFireText = CL.count:format(self:GetRename(1270651), umbralFireCount)
 		self:Bar(1270651, 31.6 - offset, nextUmbralFireText)
-		umbralFireTimer = self:ScheduleTimer(function() self:UmbralFire(1.5, true) end, 33.1 - offset)
+		self:ScheduleCallback(1270651, 33.1 - offset, function() self:UmbralFire(1.5, true) end)
 	end
 	self:PlaySound(1270651, "info")
 end
@@ -645,22 +563,10 @@ function mod:Singularity(offset)
 	local now = GetTime()
 	if prevSingularity > 0 and now - prevSingularity < 30 then return end
 	prevSingularity = now - offset
-	if umbralMarkTimer then
-		self:CancelTimer(umbralMarkTimer)
-		umbralMarkTimer = nil
-	end
-	if umbralFireTimer then
-		self:CancelTimer(umbralFireTimer)
-		umbralFireTimer = nil
-	end
-	if singularityTimer then
-		self:CancelTimer(singularityTimer)
-		singularityTimer = nil
-	end
-	if stage1Timer then
-		self:CancelTimer(stage1Timer)
-		stage1Timer = nil
-	end
+	self:CancelCallback(1271352)
+	self:CancelCallback(1270651)
+	self:CancelCallback(1293989)
+	self:CancelCallback(STAGE1_CALLBACK_ID)
 	local umbralMarkText = CL.count:format(self:GetRename(1271352), umbralMarkCount)
 	local umbralFireText = CL.count:format(self:GetRename(1270651), umbralFireCount)
 	self:StopBar(umbralMarkText)
@@ -677,7 +583,7 @@ function mod:Singularity(offset)
 
 	local stage1Delay = 2.6 - offset
 	if stage1Delay > 0.05 then
-		stage1Timer = self:ScheduleTimer(function() self:StartStage1(0) end, stage1Delay)
+		self:ScheduleCallback(STAGE1_CALLBACK_ID, stage1Delay, function() self:StartStage1(0) end)
 	else
 		self:StartStage1(-stage1Delay)
 	end
@@ -686,10 +592,7 @@ end
 function mod:StartStage1(offset)
 	if self:GetStage() == 1 then return end
 	offset = offset or 0
-	if stage1Timer then
-		self:CancelTimer(stage1Timer)
-		stage1Timer = nil
-	end
+	self:CancelCallback(STAGE1_CALLBACK_ID)
 	activeCastStart = nil
 	activeCastHandled = nil
 	stage1StartTime = GetTime() - offset

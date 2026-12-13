@@ -14,7 +14,6 @@ mod:SetAllowWin(true)
 
 local castCollector = {}
 local castHandled = {}
-local gallowsCheckTimers = {}
 local activeCastBarMsgs = {}
 local dreadfulPierceCount = 1
 local fixateCount = 1
@@ -69,7 +68,6 @@ end
 function mod:OnEncounterStart()
 	castCollector = {}
 	castHandled = {}
-	gallowsCheckTimers = {}
 	activeCastBarMsgs = {}
 	dreadfulPierceCount = 1
 	fixateCount = 1
@@ -97,10 +95,7 @@ end
 
 local function clearCastEntry(castBarID)
 	if not castBarID then return end
-	if gallowsCheckTimers[castBarID] then
-		mod:CancelTimer(gallowsCheckTimers[castBarID])
-		gallowsCheckTimers[castBarID] = nil
-	end
+	mod:CancelCallback(castBarID)
 	castCollector[castBarID] = nil
 	castHandled[castBarID] = nil
 	local barMsg = activeCastBarMsgs[castBarID]
@@ -134,11 +129,10 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	local now = GetTime()
 	castCollector[castBarID] = now
 	lastCastStartByUnit[unit] = now
-	gallowsCheckTimers[castBarID] = self:ScheduleTimer(function() self:CheckCoiledGallows(castBarID, unit) end, 3.1)
+	self:ScheduleCallback(castBarID, 3.1, function() self:CheckCoiledGallows(castBarID, unit) end)
 end
 
 function mod:CheckCoiledGallows(castBarID, unit)
-	gallowsCheckTimers[castBarID] = nil
 	local castStart = castCollector[castBarID]
 	if not castStart or castHandled[castBarID] then return end
 	local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)

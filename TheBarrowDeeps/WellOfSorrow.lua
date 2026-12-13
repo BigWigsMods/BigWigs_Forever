@@ -18,7 +18,6 @@ local activeCastStart = nil
 local activeCastUnits = {}
 local activeCastHandled = nil
 local activeCastBarMsg = nil
-local powerCheckTimer = nil
 local pullTime = 0
 local powerOverwhelmingCount = 1
 local mercilessFloodCount = 1
@@ -74,7 +73,6 @@ function mod:OnEncounterStart()
 	activeCastUnits = {}
 	activeCastHandled = nil
 	activeCastBarMsg = nil
-	powerCheckTimer = nil
 	powerOverwhelmingCount = 1
 	mercilessFloodCount = 1
 	summonTearsCount = 1
@@ -107,10 +105,7 @@ local function clearCastEntry(castBarID)
 	castCollector[castBarID] = nil
 	castHandled[castBarID] = nil
 	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		if powerCheckTimer then
-			mod:CancelTimer(powerCheckTimer)
-			powerCheckTimer = nil
-		end
+		mod:CancelCallback(1311134)
 		for trackedCastBarID in next, activeCastUnits do
 			castCollector[trackedCastBarID] = nil
 			castHandled[trackedCastBarID] = nil
@@ -175,7 +170,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		activeCastHandled = 1293569
 		self:MercilessFlood(0)
 	else
-		powerCheckTimer = self:ScheduleTimer(function() self:CheckPowerOverwhelming() end, 2.3)
+		self:ScheduleCallback(1311134, 2.3, function() self:CheckPowerOverwhelming() end)
 	end
 end
 
@@ -188,10 +183,7 @@ function mod:CHAT_MSG_MONSTER_YELL()
 		if activeCastHandled then return end
 		local castElapsed = now - activeCastStart
 		if castElapsed >= 0 and castElapsed < 0.5 then
-			if powerCheckTimer then
-				self:CancelTimer(powerCheckTimer)
-				powerCheckTimer = nil
-			end
+			self:CancelCallback(1311134)
 			activeCastHandled = 1311134
 			for trackedCastBarID in next, activeCastUnits do
 				castHandled[trackedCastBarID] = 1311134
@@ -204,7 +196,6 @@ function mod:CHAT_MSG_MONSTER_YELL()
 end
 
 function mod:CheckPowerOverwhelming()
-	powerCheckTimer = nil
 	if not activeCastStart or activeCastHandled then return end
 	if not getActiveCastUnit() then
 		if activeCastBarMsg then

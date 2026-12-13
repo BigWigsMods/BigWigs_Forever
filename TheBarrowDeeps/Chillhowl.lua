@@ -18,7 +18,6 @@ local activeCastStart = nil
 local activeCastUnits = {}
 local activeCastHandled = nil
 local activeCastBarMsg = nil
-local snowlderCheckTimer = nil
 local pullTime = 0
 local rimeSlamCount = 1
 local snowlderTossCount = 1
@@ -80,7 +79,6 @@ function mod:OnEncounterStart()
 	activeCastUnits = {}
 	activeCastHandled = nil
 	activeCastBarMsg = nil
-	snowlderCheckTimer = nil
 	rimeSlamCount = 1
 	snowlderTossCount = 1
 	frigidSquallCount = 1
@@ -115,10 +113,7 @@ local function clearCastEntry(castBarID)
 	castCollector[castBarID] = nil
 	castHandled[castBarID] = nil
 	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		if snowlderCheckTimer then
-			mod:CancelTimer(snowlderCheckTimer)
-			snowlderCheckTimer = nil
-		end
+		mod:CancelCallback(1302770)
 		for trackedCastBarID in next, activeCastUnits do
 			castCollector[trackedCastBarID] = nil
 			castHandled[trackedCastBarID] = nil
@@ -205,12 +200,11 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		activeCastHandled = 1302623
 		self:RimeSlam(0)
 	else
-		snowlderCheckTimer = self:ScheduleTimer(function() self:CheckSnowlder() end, 1.25)
+		self:ScheduleCallback(1302770, 1.25, function() self:CheckSnowlder() end)
 	end
 end
 
 function mod:CheckSnowlder()
-	snowlderCheckTimer = nil
 	if not activeCastStart or activeCastHandled then return end
 	if not getActiveCastUnit() then
 		if activeCastBarMsg then

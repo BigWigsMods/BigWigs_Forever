@@ -15,7 +15,6 @@ mod:SetAllowWin(true)
 local putrefactionCount = 1
 local prevPutrefaction = 0
 local prevPutrefactionWasFallback = false
-local putrefactionTimer = nil
 local activePutrefactionCastBarMsg = nil
 
 --------------------------------------------------------------------------------
@@ -63,7 +62,6 @@ function mod:OnEncounterStart()
 	putrefactionCount = 1
 	prevPutrefaction = 0
 	prevPutrefactionWasFallback = false
-	putrefactionTimer = nil
 	activePutrefactionCastBarMsg = nil
 
 	local rottingBreathText = self:GetRename(1258572)
@@ -72,7 +70,7 @@ function mod:OnEncounterStart()
 	self:Bar(1258572, 15.3, rottingBreathText) -- Rotting Breath
 	self:CDBar(1258974, 23.5, putrefactionText) -- Putrefaction
 
-	putrefactionTimer = self:ScheduleTimer(function() self:Putrefaction(5.0, true) end, 30.0)
+	self:ScheduleCallback(1258974, 30.0, function() self:Putrefaction(5.0, true) end)
 
 	self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START")
 	self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
@@ -109,11 +107,6 @@ function mod:Putrefaction(offset, isFallback)
 	prevPutrefaction = now - offset
 	prevPutrefactionWasFallback = isFallback and true or false
 
-	if putrefactionTimer then
-		self:CancelTimer(putrefactionTimer)
-		putrefactionTimer = nil
-	end
-
 	local msg
 	if isResyncAfterFallback then
 		if activePutrefactionCastBarMsg then
@@ -139,7 +132,7 @@ function mod:Putrefaction(offset, isFallback)
 	local nextText = CL.count:format(self:GetRename(1258974), putrefactionCount)
 	local cd = 48.5 - offset
 	self:CDBar(1258974, cd, nextText)
-	putrefactionTimer = self:ScheduleTimer(function() self:Putrefaction(5.0, true) end, cd + 7.5)
+	self:ScheduleCallback(1258974, cd + 7.5, function() self:Putrefaction(5.0, true) end)
 
 	-- Single anchored Mycosis bar (+0.3s after 8.0s channel)
 	local mycosisDelay = 8.3 - offset

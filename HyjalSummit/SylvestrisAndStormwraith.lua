@@ -14,7 +14,6 @@ mod:SetAllowWin(true)
 
 local castCollector = {}
 local castHandled = {}
-local chargedShotCheckTimer = nil
 local activeCastStart = nil
 local activeCastUnits = {}
 local activeCastHandled = nil
@@ -69,7 +68,6 @@ end
 function mod:OnEncounterStart()
 	castCollector = {}
 	castHandled = {}
-	chargedShotCheckTimer = nil
 	activeCastStart = nil
 	activeCastUnits = {}
 	activeCastHandled = nil
@@ -102,10 +100,7 @@ local function clearCastEntry(castBarID)
 	castCollector[castBarID] = nil
 	castHandled[castBarID] = nil
 	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		if chargedShotCheckTimer then
-			mod:CancelTimer(chargedShotCheckTimer)
-			chargedShotCheckTimer = nil
-		end
+		mod:CancelCallback(1272771)
 		for trackedCastBarID in next, activeCastUnits do
 			castCollector[trackedCastBarID] = nil
 			castHandled[trackedCastBarID] = nil
@@ -173,12 +168,11 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		activeCastHandled = 1272758
 		self:Ricochet(0)
 	else
-		chargedShotCheckTimer = self:ScheduleTimer(function() self:CheckChargedShot() end, 2.2)
+		self:ScheduleCallback(1272771, 2.2, function() self:CheckChargedShot() end)
 	end
 end
 
 function mod:CheckChargedShot()
-	chargedShotCheckTimer = nil
 	if not activeCastStart or activeCastHandled then return end
 	local activeUnit = nil
 	for trackedCastBarID, unit in next, activeCastUnits do

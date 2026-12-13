@@ -12,11 +12,11 @@ mod:SetAllowWin(true)
 -- Locals
 --
 
+local ADDS_WAVE_CALLBACK_ID = 1
+local LONG_CAST_CALLBACK_ID = 2
+
 local castCollector = {}
 local castHandled = {}
-local boulderCheckTimer = nil
-local longCastCheckTimer = nil
-local avalancheCheckTimer = nil
 local prismaticAegisCastBarIDs = {}
 local activeCastStart = nil
 local activeCastUnits = {}
@@ -91,9 +91,6 @@ end
 function mod:OnEncounterStart()
 	castCollector = {}
 	castHandled = {}
-	boulderCheckTimer = nil
-	longCastCheckTimer = nil
-	avalancheCheckTimer = nil
 	prismaticAegisCastBarIDs = {}
 	activeCastStart = nil
 	activeCastUnits = {}
@@ -116,7 +113,7 @@ function mod:OnEncounterStart()
 	self:CDBar(1290729, {10.6, nil, 15}, CL.count:format(self:GetRename(1290729), felKindlingCount)) -- Fel Kindling
 	self:CDBar(1291019, {30.1, nil, 10}, CL.count:format(self:GetRename(1291019), metamorphosisCount)) -- Metamorphosis
 
-	self:ScheduleTimer(function() self:AddsWave() end, 20)
+	self:ScheduleCallback(ADDS_WAVE_CALLBACK_ID, 20, function() self:AddsWave() end)
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
@@ -136,18 +133,9 @@ local function clearCastEntry(castBarID)
 	castCollector[castBarID] = nil
 	castHandled[castBarID] = nil
 	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		if boulderCheckTimer then
-			mod:CancelTimer(boulderCheckTimer)
-			boulderCheckTimer = nil
-		end
-		if longCastCheckTimer then
-			mod:CancelTimer(longCastCheckTimer)
-			longCastCheckTimer = nil
-		end
-		if avalancheCheckTimer then
-			mod:CancelTimer(avalancheCheckTimer)
-			avalancheCheckTimer = nil
-		end
+		mod:CancelCallback(1291080)
+		mod:CancelCallback(LONG_CAST_CALLBACK_ID)
+		mod:CancelCallback(1291107)
 		for trackedCastBarID in next, activeCastUnits do
 			castCollector[trackedCastBarID] = nil
 			castHandled[trackedCastBarID] = nil
@@ -229,23 +217,16 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	activeCastHandled = nil
 	activeCastBarMsg = nil
 
-	boulderCheckTimer = self:ScheduleTimer(function() self:CheckBoulderToss() end, 0.15)
-	longCastCheckTimer = self:ScheduleTimer(function() self:CheckLongCast() end, 2.3)
+	self:ScheduleCallback(1291080, 0.15, function() self:CheckBoulderToss() end)
+	self:ScheduleCallback(LONG_CAST_CALLBACK_ID, 2.3, function() self:CheckLongCast() end)
 end
 
 function mod:CheckBoulderToss()
-	boulderCheckTimer = nil
 	if not activeCastStart or activeCastHandled then return end
 	local activeUnit = getActiveCastUnit()
 	if not activeUnit then
-		if longCastCheckTimer then
-			self:CancelTimer(longCastCheckTimer)
-			longCastCheckTimer = nil
-		end
-		if avalancheCheckTimer then
-			self:CancelTimer(avalancheCheckTimer)
-			avalancheCheckTimer = nil
-		end
+		self:CancelCallback(LONG_CAST_CALLBACK_ID)
+		self:CancelCallback(1291107)
 		activeCastStart = nil
 		activeCastHandled = nil
 		activeCastUnits = {}
@@ -256,27 +237,17 @@ function mod:CheckBoulderToss()
 		for trackedCastBarID in next, activeCastUnits do
 			castHandled[trackedCastBarID] = true
 		end
-		if longCastCheckTimer then
-			self:CancelTimer(longCastCheckTimer)
-			longCastCheckTimer = nil
-		end
+		self:CancelCallback(LONG_CAST_CALLBACK_ID)
 		local elapsed = GetTime() - activeCastStart
 		self:BoulderToss(elapsed)
 	end
 end
 
 function mod:CheckLongCast()
-	longCastCheckTimer = nil
 	if not activeCastStart or activeCastHandled then return end
 	if not getActiveCastUnit() then
-		if boulderCheckTimer then
-			self:CancelTimer(boulderCheckTimer)
-			boulderCheckTimer = nil
-		end
-		if avalancheCheckTimer then
-			self:CancelTimer(avalancheCheckTimer)
-			avalancheCheckTimer = nil
-		end
+		self:CancelCallback(1291080)
+		self:CancelCallback(1291107)
 		activeCastStart = nil
 		activeCastHandled = nil
 		activeCastUnits = {}
@@ -297,12 +268,11 @@ function mod:CheckLongCast()
 		local elapsed = GetTime() - activeCastStart
 		self:Metamorphosis(elapsed)
 	else
-		avalancheCheckTimer = self:ScheduleTimer(function() self:CheckAvalancheCast() end, 0.95)
+		self:ScheduleCallback(1291107, 0.95, function() self:CheckAvalancheCast() end)
 	end
 end
 
 function mod:CheckAvalancheCast()
-	avalancheCheckTimer = nil
 	if not activeCastStart or activeCastHandled then return end
 	if not getActiveCastUnit() then
 		activeCastStart = nil
@@ -379,7 +349,7 @@ function mod:AddsWave()
 	addsCount = addsCount + 1
 	local nextText = CL.count:format(self:GetRename("adds", 1), addsCount)
 	self:Bar("adds", 60, nextText, 1289449)
-	self:ScheduleTimer(function() self:AddsWave() end, 60)
+	self:ScheduleCallback(ADDS_WAVE_CALLBACK_ID, 60, function() self:AddsWave() end)
 	self:PlaySound("adds", "info")
 end
 

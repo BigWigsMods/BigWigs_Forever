@@ -21,24 +21,23 @@ local GUARD_SCAN_UNITS = {
 	"nameplate31", "nameplate32", "nameplate33", "nameplate34", "nameplate35", "nameplate36", "nameplate37", "nameplate38", "nameplate39", "nameplate40",
 }
 
+local BOSS_CAST_CALLBACK_ID = 1
+local STAGE2_CALLBACK_ID = 2
+
 local bossCastCollector = {}
 local bossCastHandled = {}
 local activeBossCastStart = nil
 local activeBossCastUnits = {}
 local activeBossCastHandled = nil
 local activeBossCastBarMsg = nil
-local bossCastCheckTimer = nil
 local guardCastCollector = {}
 local guardCastHandled = {}
-local guardCastTimers = {}
 local activeBlastNovaUnits = {}
 local activeGuardCastBarMsg = nil
 local activeIgniteWeaponUnits = {}
 local activeIgniteWeaponEnd = 0
 local pullTime = 0
 local lastStage1BossCast = 0
-local stage2TargetCheckTimer = nil
-local stage2TargetCheckUnit = nil
 local stage2FireballSeen = false
 local blastNovaAnchored = false
 local flameBreathCount = 1
@@ -118,10 +117,8 @@ function mod:OnEncounterStart()
 	activeBossCastUnits = {}
 	activeBossCastHandled = nil
 	activeBossCastBarMsg = nil
-	bossCastCheckTimer = nil
 	guardCastCollector = {}
 	guardCastHandled = {}
-	guardCastTimers = {}
 	activeBlastNovaUnits = {}
 	activeGuardCastBarMsg = nil
 	activeIgniteWeaponUnits = {}
@@ -129,8 +126,6 @@ function mod:OnEncounterStart()
 	local now = GetTime()
 	pullTime = now
 	lastStage1BossCast = now
-	stage2TargetCheckTimer = nil
-	stage2TargetCheckUnit = nil
 	stage2FireballSeen = false
 	blastNovaAnchored = false
 	flameBreathCount = 1
@@ -174,10 +169,7 @@ local function clearBossCastEntry(castBarID)
 	bossCastCollector[castBarID] = nil
 	bossCastHandled[castBarID] = nil
 	if activeBossCastUnits[castBarID] or (castStart and activeBossCastStart == castStart) then
-		if bossCastCheckTimer then
-			mod:CancelTimer(bossCastCheckTimer)
-			bossCastCheckTimer = nil
-		end
+		mod:CancelCallback(BOSS_CAST_CALLBACK_ID)
 		if activeBossCastBarMsg then
 			mod:StopCastBar(activeBossCastBarMsg)
 			activeBossCastBarMsg = nil
@@ -210,10 +202,7 @@ end
 
 local function clearGuardCastEntry(castBarID)
 	if not castBarID then return end
-	if guardCastTimers[castBarID] then
-		mod:CancelTimer(guardCastTimers[castBarID])
-		guardCastTimers[castBarID] = nil
-	end
+	mod:CancelCallback(castBarID)
 	guardCastCollector[castBarID] = nil
 	guardCastHandled[castBarID] = nil
 	if activeBlastNovaUnits[castBarID] then
@@ -237,21 +226,15 @@ function mod:UNIT_TARGET(_, unit)
 	local now = GetTime()
 	if now - pullTime < 30 then return end
 	if not UnitExists(unit .. "target") then
-		if not stage2TargetCheckTimer then
-			stage2TargetCheckUnit = unit
-			stage2TargetCheckTimer = self:ScheduleTimer(function() self:CheckStage2Takeoff() end, 2.5)
+		if not self:HasCallback(STAGE2_CALLBACK_ID) then
+			self:ScheduleCallback(STAGE2_CALLBACK_ID, 2.5, function() self:CheckStage2Takeoff(unit) end)
 		end
-	elseif stage2TargetCheckTimer then
-		self:CancelTimer(stage2TargetCheckTimer)
-		stage2TargetCheckTimer = nil
-		stage2TargetCheckUnit = nil
+	else
+		self:CancelCallback(STAGE2_CALLBACK_ID)
 	end
 end
 
-function mod:CheckStage2Takeoff()
-	stage2TargetCheckTimer = nil
-	local checkUnit = stage2TargetCheckUnit
-	stage2TargetCheckUnit = nil
+function mod:CheckStage2Takeoff(checkUnit)
 	if self:GetStage() ~= 1 then return end
 
 	local candidates = checkUnit and { checkUnit, "target", "focus" } or { "target", "focus" }
@@ -367,13 +350,13 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 				bossCastHandled[castBarID] = 18500
 				self:WingBuffet(0)
 			else
-				bossCastCheckTimer = self:ScheduleTimer(function() self:CheckStage1Cast() end, 1.25)
+				self:ScheduleCallback(BOSS_CAST_CALLBACK_ID, 1.25, function() self:CheckStage1Cast() end)
 			end
 		elseif stage == 2 then
 			if not stage2FireballSeen then
 				self:AnchorStage2Guards(0)
 			end
-			bossCastCheckTimer = self:ScheduleTimer(function() self:CheckDeepBreath() end, 3.6)
+			self:ScheduleCallback(BOSS_CAST_CALLBACK_ID, 3.6, function() self:CheckDeepBreath() end)
 		else
 			if prevBellowingRoar > 0 and now - prevBellowingRoar < 11.8 then
 				activeBossCastHandled = 18435
@@ -384,7 +367,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 				bossCastHandled[castBarID] = 22686
 				self:BellowingRoar(0)
 			else
-				bossCastCheckTimer = self:ScheduleTimer(function() self:CheckStage3Cast() end, 1.75)
+				self:ScheduleCallback(BOSS_CAST_CALLBACK_ID, 1.75, function() self:CheckStage3Cast() end)
 			end
 		end
 	elseif level == 61 then
@@ -395,7 +378,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		if self:GetStage() ~= 2 then return end
 		local now = GetTime()
 		guardCastCollector[castBarID] = now
-		guardCastTimers[castBarID] = self:ScheduleTimer(function() self:CheckGuardBlastNova(castBarID, unit) end, 2.4)
+		self:ScheduleCallback(castBarID, 2.4, function() self:CheckGuardBlastNova(castBarID, unit) end)
 	end
 end
 
@@ -473,7 +456,6 @@ function mod:UNIT_SPELLCAST_INTERRUPTED(_, _, _, _, _, castBarID)
 end
 
 function mod:CheckStage1Cast()
-	bossCastCheckTimer = nil
 	if not activeBossCastStart or activeBossCastHandled or self:GetStage() ~= 1 then return end
 	if not getActiveBossCastUnit() then return end
 
@@ -486,7 +468,6 @@ function mod:CheckStage1Cast()
 end
 
 function mod:CheckDeepBreath()
-	bossCastCheckTimer = nil
 	if not activeBossCastStart or activeBossCastHandled or self:GetStage() ~= 2 then return end
 	if not getActiveBossCastUnit() then return end
 
@@ -499,7 +480,6 @@ function mod:CheckDeepBreath()
 end
 
 function mod:CheckStage3Cast()
-	bossCastCheckTimer = nil
 	if not activeBossCastStart or activeBossCastHandled or self:GetStage() ~= 3 then return end
 	if not getActiveBossCastUnit() then return end
 
@@ -512,7 +492,6 @@ function mod:CheckStage3Cast()
 end
 
 function mod:CheckGuardBlastNova(castBarID, unit)
-	guardCastTimers[castBarID] = nil
 	local castStart = guardCastCollector[castBarID]
 	if not castStart or guardCastHandled[castBarID] or self:GetStage() ~= 2 then return end
 	local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
@@ -531,15 +510,8 @@ function mod:Stage2()
 	self:UnregisterEvent("UNIT_TARGET")
 	self:UnregisterEvent("NAME_PLATE_UNIT_ADDED")
 
-	if stage2TargetCheckTimer then
-		self:CancelTimer(stage2TargetCheckTimer)
-		stage2TargetCheckTimer = nil
-		stage2TargetCheckUnit = nil
-	end
-	if bossCastCheckTimer then
-		self:CancelTimer(bossCastCheckTimer)
-		bossCastCheckTimer = nil
-	end
+	self:CancelCallback(STAGE2_CALLBACK_ID)
+	self:CancelCallback(BOSS_CAST_CALLBACK_ID)
 	activeBossCastStart = nil
 	activeBossCastUnits = {}
 	activeBossCastHandled = nil
@@ -585,19 +557,11 @@ function mod:Stage3(elapsedCast)
 	self:UnregisterEvent("CHAT_MSG_RAID_BOSS_EMOTE")
 	self:UnregisterEvent("CHAT_MSG_MONSTER_EMOTE")
 
-	if stage2TargetCheckTimer then
-		self:CancelTimer(stage2TargetCheckTimer)
-		stage2TargetCheckTimer = nil
-		stage2TargetCheckUnit = nil
+	self:CancelCallback(STAGE2_CALLBACK_ID)
+	self:CancelCallback(BOSS_CAST_CALLBACK_ID)
+	for castBarID in next, guardCastCollector do
+		self:CancelCallback(castBarID)
 	end
-	if bossCastCheckTimer then
-		self:CancelTimer(bossCastCheckTimer)
-		bossCastCheckTimer = nil
-	end
-	for _, timer in next, guardCastTimers do
-		self:CancelTimer(timer)
-	end
-	guardCastTimers = {}
 	guardCastCollector = {}
 	guardCastHandled = {}
 	if activeBossCastBarMsg then

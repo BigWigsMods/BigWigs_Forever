@@ -26,7 +26,6 @@ local activeCastStart = nil
 local activeCastHandled = nil
 local activeCastHasTarget = false
 local inSoulTether = false
-local soulTetherEndTimer = nil
 
 --------------------------------------------------------------------------------
 -- Localization
@@ -91,7 +90,6 @@ function mod:OnEncounterStart()
 	activeCastHandled = nil
 	activeCastHasTarget = false
 	inSoulTether = false
-	soulTetherEndTimer = nil
 
 	local shroudingBoltText = CL.count:format(self:GetRename(1269404), shroudingBoltCount)
 	local shriekText = CL.count:format(self:GetRename(1269546), shriekCount)
@@ -283,10 +281,6 @@ function mod:SoulTether(offset)
 	offset = offset or 0
 	prevSoulTether = GetTime() - offset
 	inSoulTether = true
-	if soulTetherEndTimer then
-		self:CancelTimer(soulTetherEndTimer)
-		soulTetherEndTimer = nil
-	end
 
 	local shroudingBoltText = CL.count:format(self:GetRename(1269404), shroudingBoltCount)
 	local shriekText = CL.count:format(self:GetRename(1269546), shriekCount)
@@ -306,7 +300,7 @@ function mod:SoulTether(offset)
 
 	local overText = CL.over:format(soulTetherName)
 	self:Bar(1270498, 33 - offset, overText)
-	soulTetherEndTimer = self:ScheduleTimer(function() self:SoulTetherOver() end, 33 - offset)
+	self:ScheduleCallback(1270498, 33 - offset, function() self:SoulTetherOver() end)
 	self:PlaySound(1270498, "long")
 end
 
@@ -316,10 +310,7 @@ function mod:SoulTetherOver()
 	activeCastStart = nil
 	activeCastHandled = nil
 	activeCastHasTarget = false
-	if soulTetherEndTimer then
-		self:CancelTimer(soulTetherEndTimer)
-		soulTetherEndTimer = nil
-	end
+	self:CancelCallback(1270498)
 
 	local soulTetherName = self:GetRename(1270498)
 	local overText = CL.over:format(soulTetherName)

@@ -27,9 +27,6 @@ local prevForceOfNatureWasFallback = false
 local prevEntanglingRootsWasFallback = false
 local prevHeavensWrathWasFallback = false
 local activeForceOfNatureCastBarMsg = nil
-local forceOfNatureTimer = nil
-local entanglingRootsTimer = nil
-local heavensWrathTimer = nil
 
 --------------------------------------------------------------------------------
 -- Localization
@@ -89,9 +86,6 @@ function mod:OnEncounterStart()
 	prevEntanglingRootsWasFallback = false
 	prevHeavensWrathWasFallback = false
 	activeForceOfNatureCastBarMsg = nil
-	forceOfNatureTimer = nil
-	entanglingRootsTimer = nil
-	heavensWrathTimer = nil
 
 	local wildSlashText = CL.count:format(self:GetRename(1250494), wildSlashCount)
 	local forceOfNatureText = CL.count:format(self:GetRename(1250316), forceOfNatureCount)
@@ -103,9 +97,9 @@ function mod:OnEncounterStart()
 	self:Bar(1250381, 45.9, entanglingRootsText) -- Entangling Roots
 	self:Bar(1250387, 49.5, heavensWrathText) -- Heaven's Wrath
 
-	forceOfNatureTimer = self:ScheduleTimer(function() self:ForceOfNature(2.0, false, true) end, 22.6)
-	entanglingRootsTimer = self:ScheduleTimer(function() self:EntanglingRoots(2.0, false, true) end, 47.9)
-	heavensWrathTimer = self:ScheduleTimer(function() self:HeavensWrath(1.9, false, true) end, 51.4)
+	self:ScheduleCallback(1250316, 22.6, function() self:ForceOfNature(2.0, false, true) end)
+	self:ScheduleCallback(1250381, 47.9, function() self:EntanglingRoots(2.0, false, true) end)
+	self:ScheduleCallback(1250387, 51.4, function() self:HeavensWrath(1.9, false, true) end)
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
@@ -254,10 +248,6 @@ function mod:ForceOfNature(offset, silent, isFallback)
 	local now = GetTime()
 	prevForceOfNature = now - offset
 	prevForceOfNatureWasFallback = isFallback and true or false
-	if forceOfNatureTimer then
-		self:CancelTimer(forceOfNatureTimer)
-		forceOfNatureTimer = nil
-	end
 
 	if silent then
 		if activeForceOfNatureCastBarMsg then
@@ -278,7 +268,7 @@ function mod:ForceOfNature(offset, silent, isFallback)
 
 	local nextForceOfNatureText = CL.count:format(self:GetRename(1250316), forceOfNatureCount)
 	self:Bar(1250316, 60.7 - offset, nextForceOfNatureText)
-	forceOfNatureTimer = self:ScheduleTimer(function() self:ForceOfNature(2.0, false, true) end, 62.7 - offset)
+	self:ScheduleCallback(1250316, 62.7 - offset, function() self:ForceOfNature(2.0, false, true) end)
 
 	if not silent or now - prevWildSlash > 10 then
 		local wildSlashRemaining = 10.5 - offset
@@ -294,10 +284,6 @@ function mod:EntanglingRoots(offset, silent, isFallback)
 	local now = GetTime()
 	prevEntanglingRoots = now - offset
 	prevEntanglingRootsWasFallback = isFallback and true or false
-	if entanglingRootsTimer then
-		self:CancelTimer(entanglingRootsTimer)
-		entanglingRootsTimer = nil
-	end
 
 	if not silent then
 		local msg = CL.count:format(self:GetRename(1250381), entanglingRootsCount)
@@ -309,19 +295,15 @@ function mod:EntanglingRoots(offset, silent, isFallback)
 
 	local nextEntanglingRootsText = CL.count:format(self:GetRename(1250381), entanglingRootsCount)
 	self:Bar(1250381, 60.7 - offset, nextEntanglingRootsText)
-	entanglingRootsTimer = self:ScheduleTimer(function() self:EntanglingRoots(2.0, false, true) end, 62.7 - offset)
+	self:ScheduleCallback(1250381, 62.7 - offset, function() self:EntanglingRoots(2.0, false, true) end)
 
 	if now - prevHeavensWrath > 10 then
-		if heavensWrathTimer then
-			self:CancelTimer(heavensWrathTimer)
-			heavensWrathTimer = nil
-		end
 		local heavensWrathRemaining = 3.6 - offset
 		if heavensWrathRemaining > 0 then
 			local heavensWrathText = CL.count:format(self:GetRename(1250387), heavensWrathCount)
 			self:Bar(1250387, heavensWrathRemaining, heavensWrathText)
 		end
-		heavensWrathTimer = self:ScheduleTimer(function() self:HeavensWrath(2.0, false, true) end, 5.6 - offset)
+		self:ScheduleCallback(1250387, 5.6 - offset, function() self:HeavensWrath(2.0, false, true) end)
 	end
 end
 
@@ -330,10 +312,6 @@ function mod:HeavensWrath(offset, silent, isFallback)
 	local now = GetTime()
 	prevHeavensWrath = now - offset
 	prevHeavensWrathWasFallback = isFallback and true or false
-	if heavensWrathTimer then
-		self:CancelTimer(heavensWrathTimer)
-		heavensWrathTimer = nil
-	end
 
 	if not silent then
 		local msg = CL.count:format(self:GetRename(1250387), heavensWrathCount)
@@ -345,5 +323,5 @@ function mod:HeavensWrath(offset, silent, isFallback)
 
 	local nextHeavensWrathText = CL.count:format(self:GetRename(1250387), heavensWrathCount)
 	self:Bar(1250387, 60.7 - offset, nextHeavensWrathText)
-	heavensWrathTimer = self:ScheduleTimer(function() self:HeavensWrath(2.0, false, true) end, 62.7 - offset)
+	self:ScheduleCallback(1250387, 62.7 - offset, function() self:HeavensWrath(2.0, false, true) end)
 end
