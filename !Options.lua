@@ -245,12 +245,14 @@ BigWigs:AddColors("Khalith the Dreadspinner", {
 	[1292327] = {"blue","purple"},
 	[1308194] = {"blue","red"},
 	[1308207] = {"blue","yellow"},
+	["berserk"] = "red",
 })
 
 BigWigs:AddSounds("Khalith the Dreadspinner", {
 	[1292327] = "info",
 	[1308194] = "alarm",
 	[1308207] = "info",
+	["berserk"] = "long",
 })
 
 BigWigs:AddColors("Amethrax", {
