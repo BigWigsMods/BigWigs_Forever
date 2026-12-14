@@ -56,8 +56,8 @@ function mod:GetOptions()
 	return {
 		{1292327, "TANK_HEALER"}, -- Dreadful Pierce
 		1292328, -- Ruinous Blight
-		1308207, -- Fixate
-		{1308194, "CASTBAR"}, -- Coiled Gallows
+		{1308207, "ME_ONLY_EMPHASIZE"}, -- Fixate
+		{1308194, "CASTBAR", "ME_ONLY_EMPHASIZE"}, -- Coiled Gallows
 	}
 end
 

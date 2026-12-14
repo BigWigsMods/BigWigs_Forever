@@ -95,13 +95,13 @@ function mod:GetOptions()
 		"stages",
 		-- Stage 1
 		1271351, -- Lunar Mark
-		{1270650, "TANK_HEALER"}, -- Lunar Fire
+		{1270650, "TANK_HEALER", "ME_ONLY_EMPHASIZE"}, -- Lunar Fire
 		{1286114, "CASTBAR"}, -- Starfall
 		{1271632, "CASTBAR"}, -- Astral Bulwark
 		{1288388, "CASTBAR"}, -- Lunar Cascade
 		-- Stage 2
 		1271352, -- Umbral Mark
-		{1270651, "TANK_HEALER"}, -- Umbral Fire
+		{1270651, "TANK_HEALER", "ME_ONLY_EMPHASIZE"}, -- Umbral Fire
 		{1293989, "CASTBAR"}, -- Singularity
 	}, {
 		[1271351] = CL.stage:format(1),

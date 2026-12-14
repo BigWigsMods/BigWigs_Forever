@@ -57,7 +57,7 @@ mod:SetAuraData({
 function mod:GetOptions()
 	return {
 		{1272771, "TANK_HEALER", "CASTBAR"}, -- Charged Shot
-		{1272758, "CASTBAR"}, -- Ricochet
+		{1272758, "CASTBAR", "ME_ONLY_EMPHASIZE"}, -- Ricochet
 	}
 end
 

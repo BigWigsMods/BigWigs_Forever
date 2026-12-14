@@ -37,7 +37,7 @@ BigWigs:AddSounds("Gharalis the Abyssal", {
 })
 
 BigWigs:AddColors("Kathris the Haunted", {
-	[1269404] = "purple",
+	[1269404] = {"blue","purple"},
 	[1269546] = "red",
 	[1269872] = "orange",
 	[1270498] = "cyan",
@@ -51,8 +51,8 @@ BigWigs:AddSounds("Kathris the Haunted", {
 })
 
 BigWigs:AddColors("Priestess of the Eclipse", {
-	[1270650] = "purple",
-	[1270651] = "purple",
+	[1270650] = {"blue","purple"},
+	[1270651] = {"blue","purple"},
 	[1271351] = "yellow",
 	[1271352] = "yellow",
 	[1271632] = "cyan",
@@ -145,8 +145,8 @@ BigWigs:AddSounds("Time-Lost Battalion", {
 })
 
 BigWigs:AddColors("Sylvestris and Stormwraith", {
-	[1272758] = "red",
-	[1272771] = "purple",
+	[1272758] = {"blue","red"},
+	[1272771] = {"blue","purple"},
 })
 
 BigWigs:AddSounds("Sylvestris and Stormwraith", {
@@ -155,7 +155,7 @@ BigWigs:AddSounds("Sylvestris and Stormwraith", {
 })
 
 BigWigs:AddColors("Council of Thorns", {
-	[1280472] = "red",
+	[1280472] = {"blue","red"},
 	[1280634] = "red",
 	[1281765] = "yellow",
 	[1289129] = "orange",
@@ -228,7 +228,7 @@ BigWigs:AddSounds("Onyxia", {
 })
 
 BigWigs:AddColors("Chillhowl", {
-	[1302623] = "purple",
+	[1302623] = {"blue","purple"},
 	[1302770] = "orange",
 	[1302882] = "cyan",
 	[1304936] = "red",
@@ -242,9 +242,9 @@ BigWigs:AddSounds("Chillhowl", {
 })
 
 BigWigs:AddColors("Khalith the Dreadspinner", {
-	[1292327] = "purple",
-	[1308194] = "red",
-	[1308207] = "yellow",
+	[1292327] = {"blue","purple"},
+	[1308194] = {"blue","red"},
+	[1308207] = {"blue","yellow"},
 })
 
 BigWigs:AddSounds("Khalith the Dreadspinner", {
@@ -269,7 +269,7 @@ BigWigs:AddSounds("Amethrax", {
 
 BigWigs:AddColors("Elder Tangleclaw", {
 	[1298801] = "yellow",
-	[1302131] = "orange",
+	[1302131] = {"blue","orange"},
 })
 
 BigWigs:AddSounds("Elder Tangleclaw", {

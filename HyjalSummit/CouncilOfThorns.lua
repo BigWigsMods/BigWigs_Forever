@@ -86,7 +86,7 @@ function mod:GetOptions()
 	return {
 		1281765, -- Force of Nature
 		{1289129, "CASTBAR"}, -- Hurricane
-		{1280472, "CASTBAR"}, -- Starsurge
+		{1280472, "CASTBAR", "ME_ONLY_EMPHASIZE"}, -- Starsurge
 		1280634, -- Tranquility
 		1289136, -- Dire Cat Form
 		1289137, -- Dire Bear Form

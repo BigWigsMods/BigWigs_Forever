@@ -51,7 +51,7 @@ mod:SetAuraData({
 
 function mod:GetOptions()
 	return {
-		{1302131, "CASTBAR"}, -- Chain Lightning
+		{1302131, "CASTBAR", "ME_ONLY_EMPHASIZE"}, -- Chain Lightning
 		1298801, -- Summon Totem
 	}
 end
