@@ -168,6 +168,7 @@ BigWigs:AddColors("Council of Thorns", {
 
 BigWigs:AddSounds("Council of Thorns", {
 	[1280472] = "alert",
+	[1280634] = "warning",
 	[1281765] = "info",
 	[1289129] = "alarm",
 	[1289136] = "info",

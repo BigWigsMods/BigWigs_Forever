@@ -203,27 +203,6 @@ end
 -- Event Handlers
 --
 
-local function clearBossCastEntry(castBarID)
-	if not castBarID then return end
-	local castStart = bossCastCollector[castBarID]
-	bossCastCollector[castBarID] = nil
-	bossCastHandled[castBarID] = nil
-	if activeBossCastUnits[castBarID] or (castStart and activeBossCastStart == castStart) then
-		mod:CancelCallback(BOSS_CAST_CALLBACK_ID)
-		if activeBossCastBarMsg then
-			mod:StopCastBar(activeBossCastBarMsg)
-			activeBossCastBarMsg = nil
-		end
-		for trackedCastBarID in next, activeBossCastUnits do
-			bossCastCollector[trackedCastBarID] = nil
-			bossCastHandled[trackedCastBarID] = nil
-		end
-		activeBossCastStart = nil
-		activeBossCastUnits = {}
-		activeBossCastHandled = nil
-	end
-end
-
 local function getActiveBossCastUnit()
 	for trackedCastBarID, unit in next, activeBossCastUnits do
 		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
@@ -238,6 +217,27 @@ local function getActiveBossCastUnit()
 	activeBossCastUnits = {}
 	activeBossCastHandled = nil
 	return nil
+end
+
+local function clearBossCastEntry(castBarID)
+	if not castBarID then return end
+	local castStart = bossCastCollector[castBarID]
+	bossCastCollector[castBarID] = nil
+	bossCastHandled[castBarID] = nil
+	local wasActive = activeBossCastUnits[castBarID] ~= nil
+	activeBossCastUnits[castBarID] = nil
+	if wasActive or (castStart and activeBossCastStart == castStart) then
+		if getActiveBossCastUnit() then
+			return
+		end
+		mod:CancelCallback(BOSS_CAST_CALLBACK_ID)
+		if activeBossCastBarMsg then
+			mod:StopCastBar(activeBossCastBarMsg)
+			activeBossCastBarMsg = nil
+		end
+		bossCastCollector = {}
+		bossCastHandled = {}
+	end
 end
 
 local function clearGuardCastEntry(castBarID)
@@ -279,7 +279,7 @@ local function scanRaidTargets(stage)
 	local targetList, count = mod:GetTargetList()
 	for i = 44, count do
 		local scanUnit = targetList[i]
-		if UnitExists(scanUnit) and not UnitIsDead(scanUnit) and UnitCanAttack("player", scanUnit) then
+		if UnitCanAttack("player", scanUnit) and not UnitIsDead(scanUnit) then
 			local level = mod:UnitLevel(scanUnit)
 			if level == -1 then
 				polledBossUnits[scanUnit] = true
@@ -324,7 +324,7 @@ function mod:UNIT_TARGET(_, unit)
 		polledGuardPrevBlastNova = 0
 	end
 
-	if UnitExists(targetUnit) and not UnitIsDead(targetUnit) and UnitCanAttack("player", targetUnit) then
+	if UnitCanAttack("player", targetUnit) and not UnitIsDead(targetUnit) then
 		local level = self:UnitLevel(targetUnit)
 		if level == -1 then
 			polledBossUnits[targetUnit] = true
@@ -355,7 +355,7 @@ function mod:CheckStage2Takeoff(checkUnit)
 	local sawBossUnit = false
 	for i = 1, #unitsToCheck do
 		local unit = unitsToCheck[i]
-		if UnitExists(unit) and self:UnitLevel(unit) == -1 and UnitCanAttack("player", unit) then
+		if UnitCanAttack("player", unit) and self:UnitLevel(unit) == -1 then
 			sawBossUnit = true
 			if UnitExists(unit .. "target") then
 				return
@@ -395,7 +395,7 @@ function mod:UNIT_HEALTH(_, unit)
 		if now < activeIgniteWeaponEnd then
 			local otherAlive = false
 			for trackedUnit in next, activeIgniteWeaponUnits do
-				if UnitExists(trackedUnit) and self:UnitLevel(trackedUnit) == 61 and not UnitIsDead(trackedUnit) and UnitCanAttack("player", trackedUnit) then
+				if UnitCanAttack("player", trackedUnit) and self:UnitLevel(trackedUnit) == 61 and not UnitIsDead(trackedUnit) then
 					otherAlive = true
 					break
 				end
@@ -474,15 +474,13 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 			activeBossCastUnits[castBarID] = unit
 			return
 		end
-		local staleCastBarID = next(activeBossCastUnits)
-		if staleCastBarID then
-			activeBossCastBarMsg = nil
-			clearBossCastEntry(staleCastBarID)
-		end
+		self:CancelCallback(BOSS_CAST_CALLBACK_ID)
 		activeBossCastStart = now
 		activeBossCastUnits = { [castBarID] = unit }
 		activeBossCastHandled = nil
-		bossCastCollector[castBarID] = now
+		activeBossCastBarMsg = nil
+		bossCastCollector = { [castBarID] = now }
+		bossCastHandled = {}
 		polledBossCastStart = nil
 		polledBossCastHandled = nil
 		polledBossFireballWarned = false
@@ -588,9 +586,17 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 		if not castStart then return end
 		local handled = bossCastHandled[castBarID]
 		if activeBossCastUnits[castBarID] or activeBossCastStart == castStart then
+			self:CancelCallback(BOSS_CAST_CALLBACK_ID)
+			activeBossCastStart = nil
+			activeBossCastUnits = {}
+			activeBossCastHandled = nil
 			activeBossCastBarMsg = nil
+			bossCastCollector = {}
+			bossCastHandled = {}
+		else
+			bossCastCollector[castBarID] = nil
+			bossCastHandled[castBarID] = nil
 		end
-		clearBossCastEntry(castBarID)
 		if handled then return end
 
 		local now = GetTime()
@@ -731,20 +737,20 @@ function mod:PollRaidTargets()
 		polledBossCastStart = nil
 		polledBossCastHandled = nil
 		polledBossFireballWarned = false
-		if polledBossUnit and UnitExists(polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 and not UnitIsDead(polledBossUnit) and UnitCanAttack("player", polledBossUnit) then
+		if polledBossUnit and UnitCanAttack("player", polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 and not UnitIsDead(polledBossUnit) then
 			local _, _, _, _, _, _, _, _, _, nativeCastBarID = UnitCastingInfo(polledBossUnit)
 			polledBossCastBarID = nativeCastBarID
 			polledBossIgnoredCastBarID = nativeCastBarID
 		end
 	else
-		local bossValid = polledBossUnit and UnitExists(polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 and not UnitIsDead(polledBossUnit) and UnitCanAttack("player", polledBossUnit)
+		local bossValid = polledBossUnit and UnitCanAttack("player", polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 and not UnitIsDead(polledBossUnit)
 		if not bossValid then
 			if polledBossUnit then
 				polledBossUnits[polledBossUnit] = nil
 			end
 			local newBossUnit = nil
 			for scanUnit in next, polledBossUnits do
-				if UnitExists(scanUnit) and self:UnitLevel(scanUnit) == -1 and not UnitIsDead(scanUnit) and UnitCanAttack("player", scanUnit) then
+				if UnitCanAttack("player", scanUnit) and self:UnitLevel(scanUnit) == -1 and not UnitIsDead(scanUnit) then
 					newBossUnit = scanUnit
 					break
 				end
@@ -868,13 +874,13 @@ function mod:PollRaidTargets()
 		if next(guardCastCollector) then
 			polledGuardCastStart = nil
 			polledGuardCastHandled = nil
-			if polledGuardUnit and UnitExists(polledGuardUnit) and self:UnitLevel(polledGuardUnit) == 61 and not UnitIsDead(polledGuardUnit) and UnitCanAttack("player", polledGuardUnit) then
+			if polledGuardUnit and UnitCanAttack("player", polledGuardUnit) and self:UnitLevel(polledGuardUnit) == 61 and not UnitIsDead(polledGuardUnit) then
 				local _, _, _, _, _, _, _, _, _, nativeGuardCastBarID = UnitCastingInfo(polledGuardUnit)
 				polledGuardCastBarID = nativeGuardCastBarID
 				polledGuardIgnoredCastBarID = nativeGuardCastBarID
 			end
 		else
-			local guardValid = polledGuardUnit and UnitExists(polledGuardUnit) and self:UnitLevel(polledGuardUnit) == 61 and not UnitIsDead(polledGuardUnit) and UnitCanAttack("player", polledGuardUnit)
+			local guardValid = polledGuardUnit and UnitCanAttack("player", polledGuardUnit) and self:UnitLevel(polledGuardUnit) == 61 and not UnitIsDead(polledGuardUnit)
 			if not guardValid then
 				if polledGuardUnit then
 					polledGuardUnits[polledGuardUnit] = nil
@@ -887,7 +893,7 @@ function mod:PollRaidTargets()
 				polledGuardPrevIgniteWeapon = 0
 				polledGuardPrevBlastNova = 0
 				for scanUnit in next, polledGuardUnits do
-					if UnitExists(scanUnit) and self:UnitLevel(scanUnit) == 61 and not UnitIsDead(scanUnit) and UnitCanAttack("player", scanUnit) then
+					if UnitCanAttack("player", scanUnit) and self:UnitLevel(scanUnit) == 61 and not UnitIsDead(scanUnit) then
 						polledGuardUnit = scanUnit
 						local _, _, _, _, _, _, _, _, _, newGuardCastBarID = UnitCastingInfo(scanUnit)
 						polledGuardCastBarID = newGuardCastBarID
@@ -1086,7 +1092,7 @@ function mod:FlameBreath(elapsedCast)
 	local now = GetTime()
 	if now - prevFlameBreath < 5 then return end
 	prevFlameBreath = now - elapsedCast
-	if polledBossUnit and not polledBossCastStart and UnitExists(polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 then
+	if polledBossUnit and not polledBossCastStart and UnitCanAttack("player", polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 then
 		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(polledBossUnit)
 		if currentCastBarID then
 			polledBossCastBarID = currentCastBarID
@@ -1204,7 +1210,7 @@ function mod:BellowingRoar(elapsedCast)
 	local now = GetTime()
 	if now - prevBellowingRoar < 5 then return end
 	prevBellowingRoar = now - elapsedCast
-	if polledBossUnit and not polledBossCastStart and UnitExists(polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 then
+	if polledBossUnit and not polledBossCastStart and UnitCanAttack("player", polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 then
 		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(polledBossUnit)
 		if currentCastBarID then
 			polledBossCastBarID = currentCastBarID
