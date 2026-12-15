@@ -61,6 +61,6 @@ TheBarrowDeeps\ElderTangleclaw.lua
 TheBarrowDeeps\WellOfSorrow.lua
 TheBarrowDeeps\RavusAndDarlissa.lua
 TheBarrowDeeps\DellynarSongwood.lua
-TheBarrowDeeps\SonyaDarkhollow.lua
+TheBarrowDeeps\SonyaDarkhallow.lua
 
 !Options.lua

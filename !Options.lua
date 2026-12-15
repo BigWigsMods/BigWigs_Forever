@@ -16,11 +16,13 @@ BigWigs:AddSounds("Bandalar, Summit Guardian", {
 
 BigWigs:AddColors("Old Gloomlurker", {
 	[1271848] = "orange",
+	[1289927] = "red",
 	[1315307] = "yellow",
 })
 
 BigWigs:AddSounds("Old Gloomlurker", {
 	[1271848] = "alert",
+	[1289927] = "warning",
 	[1315307] = "long",
 })
 
@@ -296,19 +298,35 @@ BigWigs:AddSounds("Well of Sorrow", {
 })
 
 BigWigs:AddColors("Ravus and Darlissa", {
+	[1293180] = "orange",
 })
 
 BigWigs:AddSounds("Ravus and Darlissa", {
+	[1293180] = "alert",
 })
 
 BigWigs:AddColors("Del'lynar Songwood", {
+	[1295752] = {"blue","red"},
 })
 
 BigWigs:AddSounds("Del'lynar Songwood", {
+	[1295752] = "warning",
 })
 
-BigWigs:AddColors("Sonya Darkhollow", {
+BigWigs:AddColors("Sonya Darkhallow", {
+	[1292387] = {"blue","purple"},
+	[1292396] = "yellow",
+	[1292753] = {"blue","purple"},
+	[1292836] = "cyan",
+	[1292989] = "cyan",
+	[1305053] = "orange",
 })
 
-BigWigs:AddSounds("Sonya Darkhollow", {
+BigWigs:AddSounds("Sonya Darkhallow", {
+	[1292387] = "alert",
+	[1292396] = "alert",
+	[1292753] = "info",
+	[1292836] = "long",
+	[1292989] = "long",
+	[1305053] = "warning",
 })
