@@ -208,6 +208,7 @@ BigWigs:AddSounds("The Wild King", {
 })
 
 BigWigs:AddColors("Onyxia", {
+	[18392] = {"blue","yellow"},
 	[18435] = "orange",
 	[18500] = "purple",
 	[22686] = "yellow",
