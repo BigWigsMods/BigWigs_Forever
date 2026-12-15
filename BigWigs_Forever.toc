@@ -62,5 +62,6 @@ TheBarrowDeeps\WellOfSorrow.lua
 TheBarrowDeeps\RavusAndDarlissa.lua
 TheBarrowDeeps\DellynarSongwood.lua
 TheBarrowDeeps\SonyaDarkhallow.lua
+TheBarrowDeeps\Umbrinoth.lua
 
 !Options.lua

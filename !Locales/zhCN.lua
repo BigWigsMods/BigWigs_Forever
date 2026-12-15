@@ -92,3 +92,7 @@ BigWigsAPI.SetBossModuleLocale("Del'lynar Songwood", {
 BigWigsAPI.SetBossModuleLocale("Sonya Darkhallow", {
 	--bossName = "Sonya Darkhallow",
 })
+
+BigWigsAPI.SetBossModuleLocale("Umbrinoth", {
+	--bossName = "Umbrinoth",
+})

@@ -330,3 +330,9 @@ BigWigs:AddSounds("Sonya Darkhallow", {
 	[1292989] = "long",
 	[1305053] = "warning",
 })
+
+BigWigs:AddColors("Umbrinoth", {
+})
+
+BigWigs:AddSounds("Umbrinoth", {
+})
