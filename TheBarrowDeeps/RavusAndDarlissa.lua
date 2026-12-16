@@ -76,14 +76,14 @@ function mod:OnEncounterStart()
 	prevPassionNova = 0
 
 	local now = GetTime()
-	nextOutWithABangTime = now + 15.6
+	nextOutWithABangTime = now + 15.65
 	nextPrimalAttractionTime = now + 25.4
 
 	local novaText = CL.count:format(self:GetRename(1293180), passionNovaCount)
 	self:CDBar(1293180, {15.4, nil, 10}, novaText) -- Passion Nova
 
 	local bangText = CL.count:format(self:GetRename(1292397), outWithABangCount)
-	self:Bar(1292397, 15.6, bangText) -- Out With a Bang
+	self:Bar(1292397, 15.65, bangText) -- Out With a Bang
 	self:ScheduleCallbackAt(1292397, nextOutWithABangTime, function() self:OutWithABangTimer() end)
 
 	local primalText = CL.count:format(self:GetRename(1292375), primalAttractionCount)
@@ -184,7 +184,7 @@ end
 
 function mod:OutWithABangTimer()
 	outWithABangCount = outWithABangCount + 1
-	nextOutWithABangTime = nextOutWithABangTime + 30.3
+	nextOutWithABangTime = nextOutWithABangTime + 30.4
 	local remaining = nextOutWithABangTime - GetTime()
 	if remaining > 0 then
 		local msg = CL.count:format(self:GetRename(1292397), outWithABangCount)
@@ -195,7 +195,7 @@ end
 
 function mod:PrimalAttractionTimer()
 	primalAttractionCount = primalAttractionCount + 1
-	nextPrimalAttractionTime = nextPrimalAttractionTime + 40.65
+	nextPrimalAttractionTime = nextPrimalAttractionTime + 40.15
 	local remaining = nextPrimalAttractionTime - GetTime()
 	if remaining > 0 then
 		local msg = CL.count:format(self:GetRename(1292375), primalAttractionCount)

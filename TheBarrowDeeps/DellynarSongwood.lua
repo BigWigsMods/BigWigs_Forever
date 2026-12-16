@@ -115,9 +115,9 @@ function mod:OnEncounterStart()
 	prevArcaneOrb = 0
 
 	local orbText = CL.count:format(self:GetRename(1295752), arcaneOrbCount)
-	self:CDBar(1295752, 18.5, orbText) -- Arcane Orb
+	self:CDBar(1295752, 18.0, orbText) -- Arcane Orb
 	local tempestText = CL.count:format(self:GetRename(1296873), 1)
-	self:Bar(1296873, 25.4, tempestText) -- Runic Tempest
+	self:Bar(1296873, 25.1, tempestText) -- Runic Tempest
 	local advanceText = CL.count:format(self:GetRename(1297898), 1)
 	self:Bar(1297898, 46.1, advanceText) -- Inexorable Advance
 
@@ -386,13 +386,15 @@ function mod:ArcaneOrb(offset, unit)
 	arcaneOrbCount = arcaneOrbCount + 1
 	local nextOrbText = CL.count:format(orbRename, arcaneOrbCount)
 	if isFirstOrbInCycle then
-		self:CDBar(1295752, 20.6 - offset, nextOrbText)
+		self:CDBar(1295752, 20.2 - offset, nextOrbText)
 		runicTempestCount = runicTempestCount + 1
 		local tempestText = CL.count:format(self:GetRename(1296873), runicTempestCount)
 		self:Bar(1296873, 6.1 - offset, tempestText)
+		inexorableAdvanceCount = inexorableAdvanceCount + 1
+		local advanceText = CL.count:format(self:GetRename(1297898), inexorableAdvanceCount)
+		self:Bar(1297898, 27.9 - offset, advanceText)
 	else
 		self:CDBar(1295752, 34.0 - offset, nextOrbText)
-		inexorableAdvanceCount = inexorableAdvanceCount + 1
 		local advanceText = CL.count:format(self:GetRename(1297898), inexorableAdvanceCount)
 		self:Bar(1297898, 6.1 - offset, advanceText)
 	end

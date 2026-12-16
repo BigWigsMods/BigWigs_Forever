@@ -41,7 +41,7 @@ local envelopingShadowsCount = 1
 local shadowBarrageCount = 1
 local markOfTheRavenCount = 1
 local prevForcefulKick = 0
-local prevForcefulKickLanded = 0
+local prevForcefulKickStart = 0
 local prevShadowStrike = 0
 local prevFanOfKnives = 0
 local prevEnvelopingShadows = 0
@@ -151,7 +151,7 @@ function mod:OnEncounterStart()
 	shadowBarrageCount = 1
 	markOfTheRavenCount = 1
 	prevForcefulKick = 0
-	prevForcefulKickLanded = 0
+	prevForcefulKickStart = 0
 	prevShadowStrike = 0
 	prevFanOfKnives = 0
 	prevEnvelopingShadows = 0
@@ -219,7 +219,7 @@ end
 local function handleBossCastStart(now, offset, unit)
 	local castTime = now - offset
 	if UnitSpellTargetName(unit) ~= nil then
-		if prevForcefulKickLanded > 0 and castTime - prevForcefulKickLanded < 2.5 then
+		if prevForcefulKickStart > 0 and castTime - prevForcefulKickStart < 2.5 then
 			mod:ShadowStrike(unit)
 			return 1292387
 		else
@@ -327,21 +327,11 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	castCollector = {}
 	castHandled = {}
 
-	local now = GetTime()
-	if handled == 1292753 then
-		prevForcefulKickLanded = now
-	elseif handled == 1305053 then
-		if inIntermission and shadowBarrageInIntermission >= 3 then
-			self:IntermissionOver(0)
-		end
-	elseif not handled then
-		local castDuration = now - castStart
+	if not handled then
+		local castDuration = GetTime() - castStart
 		if castDuration >= 1.5 then
 			if inIntermission then
 				self:ShadowBarrage(castDuration)
-				if shadowBarrageInIntermission >= 3 then
-					self:IntermissionOver(0)
-				end
 			else
 				self:EnvelopingShadows(castDuration)
 			end
@@ -444,17 +434,10 @@ function mod:PollRaidTargets()
 					polledBossCastBarID = nil
 					polledBossCastHandled = nil
 					activeCastBarMsg = nil
-					if wasHandled == 1292753 and castDuration >= 0.25 then
-						prevForcefulKickLanded = now - 0.1
-					elseif wasHandled == 1305053 and inIntermission and shadowBarrageInIntermission >= 3 and castDuration >= 2.2 then
-						self:IntermissionOver(0.1)
-					elseif not wasHandled then
+					if not wasHandled then
 						if castDuration >= 1.5 then
 							if inIntermission then
 								self:ShadowBarrage(elapsedFromStart)
-								if shadowBarrageInIntermission >= 3 and castDuration >= 2.2 then
-									self:IntermissionOver(0.1)
-								end
 							elseif castDuration >= 2.2 then
 								self:EnvelopingShadows(elapsedFromStart)
 							end
@@ -478,13 +461,14 @@ function mod:ForcefulKick(offset, unit)
 	local castStart = now - offset
 	if prevForcefulKick > 0 and castStart - prevForcefulKick < 5 then return end
 	prevForcefulKick = castStart
+	prevForcefulKickStart = castStart
 
 	local rename = self:GetRename(1292753)
 	local msg = CL.count:format(rename, forcefulKickCount)
 	self:StopBar(msg)
 	self:SecretTargetMessage(1292753, "purple", unit, msg)
 	forcefulKickCount = forcefulKickCount + 1
-	local nextCd = intermissionCount == 0 and 15.8 or 20.6
+	local nextCd = intermissionCount == 0 and 15.7 or 20.5
 	local nextText = CL.count:format(rename, forcefulKickCount)
 	self:CDBar(1292753, nextCd - offset, nextText)
 	self:PlaySound(1292753, "info")
@@ -537,6 +521,7 @@ function mod:EnvelopingShadows(offset)
 	inIntermission = true
 	intermissionCount = intermissionCount + 1
 	shadowBarrageInIntermission = 0
+	self:ScheduleCallbackAt(INTERMISSION_END_CALLBACK_ID, castStart + 26.5, function() self:IntermissionOver(castStart) end)
 
 	local msg = CL.count:format(self:GetRename(1292989), envelopingShadowsCount)
 	self:Message(1292989, "cyan", msg)
@@ -570,33 +555,30 @@ function mod:ShadowBarrage(offset)
 	if shadowBarrageInIntermission < 3 then
 		local nextText = CL.count:format(rename, shadowBarrageCount)
 		self:Bar(1305053, 6.1 - offset, nextText)
-	else
-		self:ScheduleCallback(INTERMISSION_END_CALLBACK_ID, 3.4 - offset, function() self:IntermissionOver(0.4) end)
 	end
 	self:PlaySound(1305053, "warning")
 end
 
-function mod:IntermissionOver(offset)
+function mod:IntermissionOver(envelopingStart)
 	if not inIntermission then return end
-	offset = offset or 0
-	self:CancelCallback(INTERMISSION_END_CALLBACK_ID)
 	inIntermission = false
 
-	local endTime = GetTime() - offset
+	local now = GetTime()
 	local kickText = CL.count:format(self:GetRename(1292753), forcefulKickCount)
-	self:CDBar(1292753, 17.6 - offset, kickText)
+	self:CDBar(1292753, (envelopingStart + 40.1) - now, kickText)
 	local fanText = CL.count:format(self:GetRename(1292396), fanOfKnivesCount)
-	self:CDBar(1292396, 23.0 - offset, fanText)
+	self:CDBar(1292396, (envelopingStart + 45.5) - now, fanText)
 
-	nextMarkOfTheRavenTime = endTime + 14.3
+	nextMarkOfTheRavenTime = envelopingStart + 36.8
 	local markText = CL.count:format(self:GetRename(1308908), markOfTheRavenCount)
-	self:Bar(1308908, 14.3 - offset, markText)
+	self:Bar(1308908, nextMarkOfTheRavenTime - now, markText)
 	self:ScheduleCallbackAt(1308908, nextMarkOfTheRavenTime, function() self:MarkOfTheRavenTimer() end)
 
 	if intermissionCount == 3 then
+		local avatarTime = envelopingStart + 30.3
 		local avatarText = self:GetRename(1292836)
-		self:Bar(1292836, 7.95 - offset, avatarText)
-		self:ScheduleCallbackAt(1292836, endTime + 7.95, function() self:AvatarOfVengeance() end)
+		self:Bar(1292836, avatarTime - now, avatarText)
+		self:ScheduleCallbackAt(1292836, avatarTime, function() self:AvatarOfVengeance() end)
 	end
 end
 
