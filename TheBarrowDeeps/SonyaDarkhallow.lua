@@ -69,6 +69,7 @@ mod:SetRenames({
 	[1305053] = {1305053}, -- Shadow Barrage
 	[1308908] = {CL.fixates}, -- Mark of the Raven (Fixates)
 	[1292836] = {1292836}, -- Avatar of Vengeance
+	[1292832] = {CL.weakened}, -- Assimilate (Weakened)
 })
 
 --------------------------------------------------------------------------------
@@ -94,6 +95,7 @@ function mod:GetOptions()
 		{1305053, "CASTBAR"}, -- Shadow Barrage
 		1308908, -- Mark of the Raven (using 1308908 for icon instead of 1308915)
 		1292836, -- Avatar of Vengeance (using 1292836 for description instead of 1295565/1285610)
+		1292832, -- Assimilate
 	}
 end
 
@@ -598,4 +600,26 @@ function mod:AvatarOfVengeance()
 	local msg = self:GetRename(1292836)
 	self:Message(1292836, "cyan", msg)
 	self:PlaySound(1292836, "long")
+	self:RegisterEvent("UNIT_HEALTH")
+end
+
+function mod:UNIT_HEALTH(_, unit)
+	if not UnitIsDead(unit) or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) or UnitPowerType(unit) ~= 0 then return end
+	self:UnregisterEvent("UNIT_HEALTH")
+	self:Assimilate()
+end
+
+function mod:Assimilate()
+	local now = GetTime()
+	local msg = self:GetRename(1292832)
+	self:Message(1292832, "green", msg)
+	self:Bar(1292832, 10, msg)
+	self:PlaySound(1292832, "info")
+
+	if not inIntermission and nextMarkOfTheRavenTime > now + 1.0 and nextMarkOfTheRavenTime < now + 10.5 then
+		nextMarkOfTheRavenTime = now + 11.5
+		local markText = CL.count:format(self:GetRename(1308908), markOfTheRavenCount)
+		self:Bar(1308908, 11.5, markText)
+		self:ScheduleCallbackAt(1308908, nextMarkOfTheRavenTime, function() self:MarkOfTheRavenTimer() end)
+	end
 end
