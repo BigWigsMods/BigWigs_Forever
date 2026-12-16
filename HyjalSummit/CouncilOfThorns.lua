@@ -21,12 +21,7 @@ for i = 1, 40 do
 end
 
 local encounterStartTime = 0
-local starsongCastCollector = {}
-local starsongCastHandled = {}
-local starsongCastUnits = {}
-local starsongCastStart = nil
-local starsongCastAlerted = false
-local starsongCastBarMsg = nil
+local starsongCast = { collector = {}, handled = {}, units = {}, alerted = false }
 local lastStarsurgeEnd = 0
 local starsurgeRetrying = false
 local prevStarsurgeLanded = 0
@@ -42,24 +37,10 @@ local prevTranquilityEnd = 0
 local prevTranquilityWasFallback = false
 local prevHurricane = 0
 local prevHurricaneWasFallback = false
-local polledStarsongUnits = {}
-local polledStarsongUnit = nil
-local polledStarsongCastBarID = nil
-local polledStarsongCastStart = nil
-local polledStarsongCastHandled = false
-local polledStarsongIgnoredCastBarID = nil
-local polledMaveUnits = {}
-local polledMaveUnit = nil
-local polledMaveCastBarID = nil
-local polledMaveTranqStart = nil
-local polledMaveIgnoredCastBarID = nil
-local polledSendarielUnits = {}
-local polledSendarielUnit = nil
-local polledSendarielCastBarID = nil
-local polledSendarielIgnoredCastBarID = nil
-local polledUnknownBossUnits = {}
-local polledUnknownBossCastStart = {}
-local polledUnknownBossCastBarID = {}
+local polledStarsong = { units = {}, castHandled = false }
+local polledMave = { units = {} }
+local polledSendariel = { units = {} }
+local polledUnknownBoss = { units = {}, castStart = {}, castBarID = {} }
 local prevTreantPlateTime = 0
 local prevTreantSpawnTime = 0
 local treantSpawnCount = 0
@@ -147,21 +128,21 @@ local function checkStarsurgeCastCallback()
 end
 
 local function scanRaidTargets()
-	polledStarsongUnits = {}
-	polledUnknownBossUnits = {}
+	polledStarsong.units = {}
+	polledUnknownBoss.units = {}
 	local targetList, count = mod:GetTargetList()
 	for i = 44, count do
 		local scanUnit = targetList[i]
 		if UnitCanAttack("player", scanUnit) and mod:UnitLevel(scanUnit) == -1 and not UnitIsDead(scanUnit) then
 			local powerType = UnitPowerType(scanUnit)
 			if powerType == 0 then
-				polledStarsongUnits[scanUnit] = true
+				polledStarsong.units[scanUnit] = true
 			elseif powerType then
-				polledUnknownBossUnits[scanUnit] = true
+				polledUnknownBoss.units[scanUnit] = true
 			end
 		end
 	end
-	if next(polledStarsongUnits) or next(polledUnknownBossUnits) then
+	if next(polledStarsong.units) or next(polledUnknownBoss.units) then
 		mod:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
 	else
 		mod:CancelCallback(RAID_TARGET_POLL_CALLBACK_ID)
@@ -170,12 +151,7 @@ end
 
 function mod:OnEncounterStart()
 	encounterStartTime = GetTime()
-	starsongCastCollector = {}
-	starsongCastHandled = {}
-	starsongCastUnits = {}
-	starsongCastStart = nil
-	starsongCastAlerted = false
-	starsongCastBarMsg = nil
+	starsongCast = { collector = {}, handled = {}, units = {}, alerted = false }
 	lastStarsurgeEnd = 0
 	starsurgeRetrying = false
 	prevStarsurgeLanded = 0
@@ -191,24 +167,10 @@ function mod:OnEncounterStart()
 	prevTranquilityWasFallback = false
 	prevHurricane = 0
 	prevHurricaneWasFallback = false
-	polledStarsongUnits = {}
-	polledStarsongUnit = nil
-	polledStarsongCastBarID = nil
-	polledStarsongCastStart = nil
-	polledStarsongCastHandled = false
-	polledStarsongIgnoredCastBarID = nil
-	polledMaveUnits = {}
-	polledMaveUnit = nil
-	polledMaveCastBarID = nil
-	polledMaveTranqStart = nil
-	polledMaveIgnoredCastBarID = nil
-	polledSendarielUnits = {}
-	polledSendarielUnit = nil
-	polledSendarielCastBarID = nil
-	polledSendarielIgnoredCastBarID = nil
-	polledUnknownBossUnits = {}
-	polledUnknownBossCastStart = {}
-	polledUnknownBossCastBarID = {}
+	polledStarsong = { units = {}, castHandled = false }
+	polledMave = { units = {} }
+	polledSendariel = { units = {} }
+	polledUnknownBoss = { units = {}, castStart = {}, castBarID = {} }
 	prevTreantPlateTime = 0
 	prevTreantSpawnTime = 0
 	treantSpawnCount = 0
@@ -274,46 +236,46 @@ local function isStarsurgeImmediate(castTime)
 end
 
 local function getActiveStarsongUnit()
-	for trackedCastBarID, unit in next, starsongCastUnits do
+	for trackedCastBarID, unit in next, starsongCast.units do
 		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
 		if currentCastBarID == trackedCastBarID then
 			return unit
 		end
-		starsongCastUnits[trackedCastBarID] = nil
-		starsongCastCollector[trackedCastBarID] = nil
-		starsongCastHandled[trackedCastBarID] = nil
+		starsongCast.units[trackedCastBarID] = nil
+		starsongCast.collector[trackedCastBarID] = nil
+		starsongCast.handled[trackedCastBarID] = nil
 	end
-	starsongCastStart = nil
-	starsongCastUnits = {}
-	starsongCastAlerted = false
+	starsongCast.start = nil
+	starsongCast.units = {}
+	starsongCast.alerted = false
 	return nil
 end
 
 local function clearStarsongCastEntry(castBarID, isCancelled)
-	if not castBarID or not starsongCastCollector[castBarID] then return end
-	local castStart = starsongCastCollector[castBarID]
-	local wasAlerted = starsongCastHandled[castBarID] or starsongCastAlerted
-	starsongCastCollector[castBarID] = nil
-	starsongCastHandled[castBarID] = nil
-	starsongCastUnits[castBarID] = nil
-	if starsongCastStart == castStart then
+	if not castBarID or not starsongCast.collector[castBarID] then return end
+	local castStart = starsongCast.collector[castBarID]
+	local wasAlerted = starsongCast.handled[castBarID] or starsongCast.alerted
+	starsongCast.collector[castBarID] = nil
+	starsongCast.handled[castBarID] = nil
+	starsongCast.units[castBarID] = nil
+	if starsongCast.start == castStart then
 		if getActiveStarsongUnit() then
 			return
 		end
 		mod:CancelCallback(STARSURGE_CHECK_CALLBACK_ID)
-		if starsongCastBarMsg then
-			mod:StopCastBar(starsongCastBarMsg)
-			starsongCastBarMsg = nil
+		if starsongCast.barMsg then
+			mod:StopCastBar(starsongCast.barMsg)
+			starsongCast.barMsg = nil
 		end
 		if isCancelled and wasAlerted then
 			starsurgeRetrying = true
 			prevStarsurgeAlert = 0
 		end
-		starsongCastCollector = {}
-		starsongCastHandled = {}
-		starsongCastUnits = {}
-		starsongCastStart = nil
-		starsongCastAlerted = false
+		starsongCast.collector = {}
+		starsongCast.handled = {}
+		starsongCast.units = {}
+		starsongCast.start = nil
+		starsongCast.alerted = false
 	end
 end
 
@@ -386,17 +348,17 @@ local function pickPolledBossUnit(currentUnit, unitSet, wantMana)
 end
 
 local function assignPolledBossUnit(scanUnit, isMave)
-	polledUnknownBossUnits[scanUnit] = nil
-	polledUnknownBossCastStart[scanUnit] = nil
-	polledUnknownBossCastBarID[scanUnit] = nil
+	polledUnknownBoss.units[scanUnit] = nil
+	polledUnknownBoss.castStart[scanUnit] = nil
+	polledUnknownBoss.castBarID[scanUnit] = nil
 	if isMave then
 		maveUnits[scanUnit] = true
 		sendarielUnits[scanUnit] = nil
-		polledMaveUnits[scanUnit] = true
+		polledMave.units[scanUnit] = true
 	else
 		sendarielUnits[scanUnit] = true
 		maveUnits[scanUnit] = nil
-		polledSendarielUnits[scanUnit] = true
+		polledSendariel.units[scanUnit] = true
 	end
 end
 
@@ -421,20 +383,20 @@ function mod:UNIT_TARGET(_, unit)
 
 	maveUnits[targetUnit] = nil
 	sendarielUnits[targetUnit] = nil
-	polledStarsongUnits[targetUnit] = nil
-	polledMaveUnits[targetUnit] = nil
-	polledSendarielUnits[targetUnit] = nil
-	polledUnknownBossUnits[targetUnit] = nil
-	polledUnknownBossCastStart[targetUnit] = nil
-	polledUnknownBossCastBarID[targetUnit] = nil
-	if polledStarsongUnit == targetUnit then
-		polledStarsongUnit = nil
+	polledStarsong.units[targetUnit] = nil
+	polledMave.units[targetUnit] = nil
+	polledSendariel.units[targetUnit] = nil
+	polledUnknownBoss.units[targetUnit] = nil
+	polledUnknownBoss.castStart[targetUnit] = nil
+	polledUnknownBoss.castBarID[targetUnit] = nil
+	if polledStarsong.unit == targetUnit then
+		polledStarsong.unit = nil
 	end
-	if polledMaveUnit == targetUnit then
-		polledMaveUnit = nil
+	if polledMave.unit == targetUnit then
+		polledMave.unit = nil
 	end
-	if polledSendarielUnit == targetUnit then
-		polledSendarielUnit = nil
+	if polledSendariel.unit == targetUnit then
+		polledSendariel.unit = nil
 	end
 
 	if UnitCanAttack("player", targetUnit) then
@@ -442,9 +404,9 @@ function mod:UNIT_TARGET(_, unit)
 		if level == -1 and not UnitIsDead(targetUnit) then
 			local powerType = UnitPowerType(targetUnit)
 			if powerType == 0 then
-				polledStarsongUnits[targetUnit] = true
+				polledStarsong.units[targetUnit] = true
 			elseif powerType then
-				polledUnknownBossUnits[targetUnit] = true
+				polledUnknownBoss.units[targetUnit] = true
 			end
 			if not self:HasCallback(RAID_TARGET_POLL_CALLBACK_ID) then
 				self:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
@@ -461,56 +423,56 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	local powerType = UnitPowerType(unit)
 	local now = GetTime()
 	if powerType == 0 then
-		if starsongCastCollector[castBarID] then return end
+		if starsongCast.collector[castBarID] then return end
 		if not castGUID then
-			if starsongCastStart and now - starsongCastStart < 4.5 then
-				starsongCastCollector[castBarID] = starsongCastStart
-				starsongCastHandled[castBarID] = starsongCastAlerted
-				starsongCastUnits[castBarID] = unit
-			elseif polledStarsongCastStart and now - polledStarsongCastStart < 4.5 then
-				starsongCastStart = polledStarsongCastStart
-				starsongCastAlerted = polledStarsongCastHandled
-				starsongCastUnits = { [castBarID] = unit }
-				starsongCastCollector = { [castBarID] = starsongCastStart }
-				starsongCastHandled = { [castBarID] = starsongCastAlerted }
-				polledStarsongCastStart = nil
-				polledStarsongCastHandled = false
-				if not starsongCastAlerted then
-					local delay = math.max(0.05, 1.80 - (now - starsongCastStart))
+			if starsongCast.start and now - starsongCast.start < 4.5 then
+				starsongCast.collector[castBarID] = starsongCast.start
+				starsongCast.handled[castBarID] = starsongCast.alerted
+				starsongCast.units[castBarID] = unit
+			elseif polledStarsong.castStart and now - polledStarsong.castStart < 4.5 then
+				starsongCast.start = polledStarsong.castStart
+				starsongCast.alerted = polledStarsong.castHandled
+				starsongCast.units = { [castBarID] = unit }
+				starsongCast.collector = { [castBarID] = starsongCast.start }
+				starsongCast.handled = { [castBarID] = starsongCast.alerted }
+				polledStarsong.castStart = nil
+				polledStarsong.castHandled = false
+				if not starsongCast.alerted then
+					local delay = math.max(0.05, 1.80 - (now - starsongCast.start))
 					self:ScheduleCallback(STARSURGE_CHECK_CALLBACK_ID, delay, checkStarsurgeCastCallback)
 				end
 			end
 			return
 		end
 
-		if starsongCastStart and now - starsongCastStart < 0.8 then
-			starsongCastCollector[castBarID] = starsongCastStart
-			starsongCastHandled[castBarID] = starsongCastAlerted
-			starsongCastUnits[castBarID] = unit
+		if starsongCast.start and now - starsongCast.start < 0.8 then
+			starsongCast.collector[castBarID] = starsongCast.start
+			starsongCast.handled[castBarID] = starsongCast.alerted
+			starsongCast.units[castBarID] = unit
 			return
 		end
 
 		self:CancelCallback(STARSURGE_CHECK_CALLBACK_ID)
-		starsongCastStart = now
-		starsongCastUnits = { [castBarID] = unit }
-		starsongCastAlerted = false
-		starsongCastBarMsg = nil
-		starsongCastCollector = { [castBarID] = now }
-		starsongCastHandled = {}
+		starsongCast.start = now
+		starsongCast.units = { [castBarID] = unit }
+		starsongCast.alerted = false
+		starsongCast.barMsg = nil
+		starsongCast.collector = { [castBarID] = now }
+		starsongCast.handled = {}
 
-		if polledStarsongCastStart and now - polledStarsongCastStart < 0.8 and polledStarsongCastHandled then
-			starsongCastAlerted = true
-			starsongCastHandled[castBarID] = true
-			polledStarsongCastStart = nil
-			polledStarsongCastHandled = false
+		if polledStarsong.castStart and now - polledStarsong.castStart < 0.8 and polledStarsong.castHandled then
+			starsongCast.alerted = true
+			starsongCast.handled[castBarID] = true
+			polledStarsong.castStart = nil
+			polledStarsong.castHandled = false
 			return
 		end
-		polledStarsongCastStart = nil
-		polledStarsongCastHandled = false
+		polledStarsong.castStart = nil
+		polledStarsong.castHandled = false
 
 		if isStarsurgeImmediate(now) then
-			starsongCastAlerted = true
-			starsongCastHandled[castBarID] = true
+			starsongCast.alerted = true
+			starsongCast.handled[castBarID] = true
 			self:StarsurgeCast(0, unit)
 		else
 			self:ScheduleCallback(STARSURGE_CHECK_CALLBACK_ID, 1.80, checkStarsurgeCastCallback)
@@ -544,12 +506,12 @@ end
 
 function mod:CheckStarsurgeCast()
 	local unit = getActiveStarsongUnit()
-	if not unit or starsongCastAlerted then return end
-	starsongCastAlerted = true
-	for trackedCastBarID in next, starsongCastUnits do
-		starsongCastHandled[trackedCastBarID] = true
+	if not unit or starsongCast.alerted then return end
+	starsongCast.alerted = true
+	for trackedCastBarID in next, starsongCast.units do
+		starsongCast.handled[trackedCastBarID] = true
 	end
-	local elapsed = GetTime() - starsongCastStart
+	local elapsed = GetTime() - starsongCast.start
 	self:StarsurgeCast(elapsed, unit)
 end
 
@@ -570,26 +532,26 @@ end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
-	if starsongCastCollector[castBarID] then
+	if starsongCast.collector[castBarID] then
 		local now = GetTime()
-		local castStart = starsongCastCollector[castBarID]
-		local wasAlerted = starsongCastHandled[castBarID] or starsongCastAlerted
+		local castStart = starsongCast.collector[castBarID]
+		local wasAlerted = starsongCast.handled[castBarID] or starsongCast.alerted
 		local castDuration = now - castStart
 		self:CancelCallback(STARSURGE_CHECK_CALLBACK_ID)
 		if castDuration < 2.2 then
-			if starsongCastBarMsg then
-				self:StopCastBar(starsongCastBarMsg)
+			if starsongCast.barMsg then
+				self:StopCastBar(starsongCast.barMsg)
 			end
 			if wasAlerted then
 				prevStarsurgeAlert = 0
 			end
 		end
-		starsongCastCollector = {}
-		starsongCastHandled = {}
-		starsongCastUnits = {}
-		starsongCastStart = nil
-		starsongCastAlerted = false
-		starsongCastBarMsg = nil
+		starsongCast.collector = {}
+		starsongCast.handled = {}
+		starsongCast.units = {}
+		starsongCast.start = nil
+		starsongCast.alerted = false
+		starsongCast.barMsg = nil
 		if castDuration >= 2.2 then
 			self:StarsurgeLanded(unit, wasAlerted)
 		end
@@ -617,7 +579,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 end
 
 function mod:UNIT_SPELLCAST_STOP(_, _, _, _, castBarID)
-	if starsongCastCollector[castBarID] then
+	if starsongCast.collector[castBarID] then
 		clearStarsongCastEntry(castBarID, true)
 	elseif otherCastCollector[castBarID] then
 		clearOtherCastEntry(castBarID)
@@ -625,7 +587,7 @@ function mod:UNIT_SPELLCAST_STOP(_, _, _, _, castBarID)
 end
 
 function mod:UNIT_SPELLCAST_INTERRUPTED(_, unit, _, _, interruptedBy, castBarID)
-	if starsongCastCollector[castBarID] then
+	if starsongCast.collector[castBarID] then
 		clearStarsongCastEntry(castBarID, true)
 	elseif otherCastCollector[castBarID] then
 		clearOtherCastEntry(castBarID)
@@ -639,69 +601,69 @@ end
 
 function mod:PollRaidTargets()
 	local now = GetTime()
-	if starsongCastStart and getActiveStarsongUnit() then
-		polledStarsongCastStart = nil
-		polledStarsongCastHandled = false
-		if isValidPolledBoss(polledStarsongUnit, true) then
-			local _, _, _, _, _, _, _, _, _, nativeCastBarID = UnitCastingInfo(polledStarsongUnit)
-			polledStarsongCastBarID = nativeCastBarID
-			polledStarsongIgnoredCastBarID = nativeCastBarID
+	if starsongCast.start and getActiveStarsongUnit() then
+		polledStarsong.castStart = nil
+		polledStarsong.castHandled = false
+		if isValidPolledBoss(polledStarsong.unit, true) then
+			local _, _, _, _, _, _, _, _, _, nativeCastBarID = UnitCastingInfo(polledStarsong.unit)
+			polledStarsong.castBarID = nativeCastBarID
+			polledStarsong.ignoredCastBarID = nativeCastBarID
 		end
 	else
-		local nextUnit, swapped = pickPolledBossUnit(polledStarsongUnit, polledStarsongUnits, true)
-		polledStarsongUnit = nextUnit
+		local nextUnit, swapped = pickPolledBossUnit(polledStarsong.unit, polledStarsong.units, true)
+		polledStarsong.unit = nextUnit
 		if swapped then
 			if nextUnit then
 				local _, _, _, _, _, _, _, _, _, newCastBarID = UnitCastingInfo(nextUnit)
-				if polledStarsongCastStart then
+				if polledStarsong.castStart then
 					if newCastBarID then
-						polledStarsongCastBarID = newCastBarID
+						polledStarsong.castBarID = newCastBarID
 					end
 				else
-					polledStarsongCastBarID = newCastBarID
-					polledStarsongIgnoredCastBarID = newCastBarID
+					polledStarsong.castBarID = newCastBarID
+					polledStarsong.ignoredCastBarID = newCastBarID
 				end
 			else
-				polledStarsongCastBarID = nil
-				polledStarsongCastStart = nil
-				polledStarsongCastHandled = false
-				polledStarsongIgnoredCastBarID = nil
+				polledStarsong.castBarID = nil
+				polledStarsong.castStart = nil
+				polledStarsong.castHandled = false
+				polledStarsong.ignoredCastBarID = nil
 			end
 		end
 
-		if polledStarsongUnit then
-			local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(polledStarsongUnit)
+		if polledStarsong.unit then
+			local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(polledStarsong.unit)
 			if currentCastBarID then
-				if currentCastBarID ~= polledStarsongIgnoredCastBarID then
-					if not polledStarsongCastStart then
-						polledStarsongCastStart = now - 0.1
-						polledStarsongCastBarID = currentCastBarID
-						if isStarsurgeImmediate(polledStarsongCastStart) then
-							polledStarsongCastHandled = true
-							self:StarsurgeCast(0.1, polledStarsongUnit)
+				if currentCastBarID ~= polledStarsong.ignoredCastBarID then
+					if not polledStarsong.castStart then
+						polledStarsong.castStart = now - 0.1
+						polledStarsong.castBarID = currentCastBarID
+						if isStarsurgeImmediate(polledStarsong.castStart) then
+							polledStarsong.castHandled = true
+							self:StarsurgeCast(0.1, polledStarsong.unit)
 						end
-					elseif currentCastBarID ~= polledStarsongCastBarID then
-						polledStarsongCastBarID = currentCastBarID
+					elseif currentCastBarID ~= polledStarsong.castBarID then
+						polledStarsong.castBarID = currentCastBarID
 					end
-					if not polledStarsongCastHandled and now - polledStarsongCastStart >= 1.80 then
-						polledStarsongCastHandled = true
-						self:StarsurgeCast(now - polledStarsongCastStart, polledStarsongUnit)
+					if not polledStarsong.castHandled and now - polledStarsong.castStart >= 1.80 then
+						polledStarsong.castHandled = true
+						self:StarsurgeCast(now - polledStarsong.castStart, polledStarsong.unit)
 					end
 				end
 			else
-				polledStarsongIgnoredCastBarID = nil
-				if polledStarsongCastStart then
-					local castDuration = (now - 0.1) - polledStarsongCastStart
-					local wasHandled = polledStarsongCastHandled
-					polledStarsongCastStart = nil
-					polledStarsongCastBarID = nil
-					polledStarsongCastHandled = false
+				polledStarsong.ignoredCastBarID = nil
+				if polledStarsong.castStart then
+					local castDuration = (now - 0.1) - polledStarsong.castStart
+					local wasHandled = polledStarsong.castHandled
+					polledStarsong.castStart = nil
+					polledStarsong.castBarID = nil
+					polledStarsong.castHandled = false
 					if castDuration >= 2.7 then
-						self:StarsurgeLanded(polledStarsongUnit, wasHandled)
+						self:StarsurgeLanded(polledStarsong.unit, wasHandled)
 					elseif wasHandled then
-						if starsongCastBarMsg then
-							self:StopCastBar(starsongCastBarMsg)
-							starsongCastBarMsg = nil
+						if starsongCast.barMsg then
+							self:StopCastBar(starsongCast.barMsg)
+							starsongCast.barMsg = nil
 						end
 						starsurgeRetrying = true
 						prevStarsurgeAlert = 0
@@ -711,126 +673,126 @@ function mod:PollRaidTargets()
 		end
 	end
 
-	local nextMaveUnit, maveSwapped = pickPolledBossUnit(polledMaveUnit, polledMaveUnits, false)
-	polledMaveUnit = nextMaveUnit
+	local nextMaveUnit, maveSwapped = pickPolledBossUnit(polledMave.unit, polledMave.units, false)
+	polledMave.unit = nextMaveUnit
 	if maveSwapped then
-		polledMaveCastBarID = nil
-		polledMaveTranqStart = nil
-		polledMaveIgnoredCastBarID = nil
+		polledMave.castBarID = nil
+		polledMave.tranqStart = nil
+		polledMave.ignoredCastBarID = nil
 		if nextMaveUnit then
 			local _, _, _, _, _, _, _, _, _, newCastBarID = UnitCastingInfo(nextMaveUnit)
-			polledMaveCastBarID = newCastBarID
-			polledMaveIgnoredCastBarID = newCastBarID
+			polledMave.castBarID = newCastBarID
+			polledMave.ignoredCastBarID = newCastBarID
 		end
 	end
-	if polledMaveUnit then
-		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(polledMaveUnit)
-		if tranquilityCastStart and not polledMaveTranqStart then
-			polledMaveIgnoredCastBarID = currentCastBarID
+	if polledMave.unit then
+		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(polledMave.unit)
+		if tranquilityCastStart and not polledMave.tranqStart then
+			polledMave.ignoredCastBarID = currentCastBarID
 		elseif currentCastBarID then
-			if currentCastBarID ~= polledMaveIgnoredCastBarID and currentCastBarID ~= polledMaveCastBarID then
-				polledMaveCastBarID = currentCastBarID
-				if UnitSpellTargetName(polledMaveUnit) == nil then
-					polledMaveTranqStart = now - 0.1
+			if currentCastBarID ~= polledMave.ignoredCastBarID and currentCastBarID ~= polledMave.castBarID then
+				polledMave.castBarID = currentCastBarID
+				if UnitSpellTargetName(polledMave.unit) == nil then
+					polledMave.tranqStart = now - 0.1
 					self:TranquilityCast(0.1)
 				end
 			end
 		else
-			polledMaveIgnoredCastBarID = nil
-			polledMaveCastBarID = nil
-			if polledMaveTranqStart then
-				polledMaveTranqStart = nil
+			polledMave.ignoredCastBarID = nil
+			polledMave.castBarID = nil
+			if polledMave.tranqStart then
+				polledMave.tranqStart = nil
 				self:TranquilityEnd(false, 0.1, false)
 			end
 		end
 	end
 
-	local nextSendarielUnit, sendarielSwapped = pickPolledBossUnit(polledSendarielUnit, polledSendarielUnits, false)
-	polledSendarielUnit = nextSendarielUnit
+	local nextSendarielUnit, sendarielSwapped = pickPolledBossUnit(polledSendariel.unit, polledSendariel.units, false)
+	polledSendariel.unit = nextSendarielUnit
 	if sendarielSwapped then
-		polledSendarielCastBarID = nil
-		polledSendarielIgnoredCastBarID = nil
+		polledSendariel.castBarID = nil
+		polledSendariel.ignoredCastBarID = nil
 		if nextSendarielUnit then
 			local _, _, _, _, _, _, _, _, _, newCastBarID = UnitCastingInfo(nextSendarielUnit)
-			polledSendarielCastBarID = newCastBarID
-			polledSendarielIgnoredCastBarID = newCastBarID
+			polledSendariel.castBarID = newCastBarID
+			polledSendariel.ignoredCastBarID = newCastBarID
 		end
 	end
-	if polledSendarielUnit then
-		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(polledSendarielUnit)
+	if polledSendariel.unit then
+		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(polledSendariel.unit)
 		if currentCastBarID then
-			if currentCastBarID ~= polledSendarielIgnoredCastBarID and currentCastBarID ~= polledSendarielCastBarID then
-				polledSendarielCastBarID = currentCastBarID
-				if UnitSpellTargetName(polledSendarielUnit) == nil then
+			if currentCastBarID ~= polledSendariel.ignoredCastBarID and currentCastBarID ~= polledSendariel.castBarID then
+				polledSendariel.castBarID = currentCastBarID
+				if UnitSpellTargetName(polledSendariel.unit) == nil then
 					self:Hurricane(0.1)
 				end
 			end
 		else
-			polledSendarielIgnoredCastBarID = nil
-			polledSendarielCastBarID = nil
+			polledSendariel.ignoredCastBarID = nil
+			polledSendariel.castBarID = nil
 		end
 	end
 
-	if not polledMaveUnit or not polledSendarielUnit then
-		for scanUnit in next, polledUnknownBossUnits do
+	if not polledMave.unit or not polledSendariel.unit then
+		for scanUnit in next, polledUnknownBoss.units do
 			if not isValidPolledBoss(scanUnit, false) then
-				polledUnknownBossUnits[scanUnit] = nil
-				polledUnknownBossCastStart[scanUnit] = nil
-				polledUnknownBossCastBarID[scanUnit] = nil
+				polledUnknownBoss.units[scanUnit] = nil
+				polledUnknownBoss.castStart[scanUnit] = nil
+				polledUnknownBoss.castBarID[scanUnit] = nil
 			else
 				local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(scanUnit)
 				if currentCastBarID then
 					if UnitSpellTargetName(scanUnit) ~= nil then
 						assignPolledBossUnit(scanUnit, true)
-						if not polledMaveUnit then
-							polledMaveUnit = scanUnit
-							polledMaveCastBarID = currentCastBarID
+						if not polledMave.unit then
+							polledMave.unit = scanUnit
+							polledMave.castBarID = currentCastBarID
 						end
-					elseif polledUnknownBossCastBarID[scanUnit] ~= currentCastBarID then
-						polledUnknownBossCastBarID[scanUnit] = currentCastBarID
-						polledUnknownBossCastStart[scanUnit] = now - 0.1
+					elseif polledUnknownBoss.castBarID[scanUnit] ~= currentCastBarID then
+						polledUnknownBoss.castBarID[scanUnit] = currentCastBarID
+						polledUnknownBoss.castStart[scanUnit] = now - 0.1
 						local spellID = identifyUnknownBossCast(now - 0.1, scanUnit)
 						if spellID == 1280634 then
 							assignPolledBossUnit(scanUnit, true)
-							if not polledMaveUnit then
-								polledMaveUnit = scanUnit
-								polledMaveCastBarID = currentCastBarID
-								polledMaveTranqStart = now - 0.1
+							if not polledMave.unit then
+								polledMave.unit = scanUnit
+								polledMave.castBarID = currentCastBarID
+								polledMave.tranqStart = now - 0.1
 							end
 							self:TranquilityCast(0.1)
 						elseif spellID == 1289129 then
 							assignPolledBossUnit(scanUnit, false)
-							if not polledSendarielUnit then
-								polledSendarielUnit = scanUnit
-								polledSendarielCastBarID = currentCastBarID
+							if not polledSendariel.unit then
+								polledSendariel.unit = scanUnit
+								polledSendariel.castBarID = currentCastBarID
 							end
 							self:Hurricane(0.1)
 						end
-					elseif polledUnknownBossCastStart[scanUnit] and now - polledUnknownBossCastStart[scanUnit] >= 1.65 then
-						local elapsed = now - polledUnknownBossCastStart[scanUnit]
+					elseif polledUnknownBoss.castStart[scanUnit] and now - polledUnknownBoss.castStart[scanUnit] >= 1.65 then
+						local elapsed = now - polledUnknownBoss.castStart[scanUnit]
 						assignPolledBossUnit(scanUnit, false)
-						if not polledSendarielUnit then
-							polledSendarielUnit = scanUnit
-							polledSendarielCastBarID = currentCastBarID
+						if not polledSendariel.unit then
+							polledSendariel.unit = scanUnit
+							polledSendariel.castBarID = currentCastBarID
 						end
 						self:Hurricane(elapsed)
 					end
 				else
-					local prevStart = polledUnknownBossCastStart[scanUnit]
-					polledUnknownBossCastStart[scanUnit] = nil
-					polledUnknownBossCastBarID[scanUnit] = nil
+					local prevStart = polledUnknownBoss.castStart[scanUnit]
+					polledUnknownBoss.castStart[scanUnit] = nil
+					polledUnknownBoss.castBarID[scanUnit] = nil
 					if prevStart then
 						local castDuration = (now - 0.1) - prevStart
 						if castDuration >= 1.1 and castDuration < 1.8 then
 							assignPolledBossUnit(scanUnit, true)
-							if not polledMaveUnit then
-								polledMaveUnit = scanUnit
+							if not polledMave.unit then
+								polledMave.unit = scanUnit
 							end
 							self:TranquilityEnd(false, 0.1, false)
 						elseif castDuration >= 2.2 then
 							assignPolledBossUnit(scanUnit, false)
-							if not polledSendarielUnit then
-								polledSendarielUnit = scanUnit
+							if not polledSendariel.unit then
+								polledSendariel.unit = scanUnit
 							end
 							self:Hurricane(now - prevStart)
 						end
@@ -840,7 +802,7 @@ function mod:PollRaidTargets()
 		end
 	end
 
-	if next(polledStarsongUnits) or next(polledMaveUnits) or next(polledSendarielUnits) or next(polledUnknownBossUnits) then
+	if next(polledStarsong.units) or next(polledMave.units) or next(polledSendariel.units) or next(polledUnknownBoss.units) then
 		self:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
 	end
 end
@@ -947,7 +909,7 @@ function mod:StarsurgeCast(elapsed, unit)
 	local remaining = 3 - elapsed
 	if remaining > 0.3 then
 		self:CastBar(1280472, remaining, msg)
-		starsongCastBarMsg = msg
+		starsongCast.barMsg = msg
 	end
 	self:PlaySound(1280472, "alert")
 end
