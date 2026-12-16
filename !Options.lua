@@ -317,6 +317,7 @@ BigWigs:AddColors("Sonya Darkhallow", {
 	[1292387] = {"blue","purple"},
 	[1292396] = "yellow",
 	[1292753] = {"blue","purple"},
+	[1292832] = "green",
 	[1292836] = "cyan",
 	[1292989] = "cyan",
 	[1305053] = "orange",
@@ -326,13 +327,20 @@ BigWigs:AddSounds("Sonya Darkhallow", {
 	[1292387] = "alert",
 	[1292396] = "alert",
 	[1292753] = "info",
+	[1292832] = "info",
 	[1292836] = "long",
 	[1292989] = "long",
 	[1305053] = "warning",
 })
 
 BigWigs:AddColors("Umbrinoth", {
+	[1295719] = "orange",
+	[1295903] = {"blue","purple"},
+	[1295984] = "cyan",
 })
 
 BigWigs:AddSounds("Umbrinoth", {
+	[1295719] = "alert",
+	[1295903] = "warning",
+	[1295984] = "long",
 })
