@@ -16,6 +16,7 @@ mod:SetStage(1)
 local STAGE1_CALLBACK_ID = 1
 local STAGE2_CALLBACK_ID = 2
 local RAID_TARGET_POLL_CALLBACK_ID = 3
+local BOSS_CAST_CHECK_CALLBACK_ID = 4
 local RAID_UNIT_TO_TARGET = {}
 for i = 1, 40 do
 	RAID_UNIT_TO_TARGET["raid" .. i] = "raid" .. i .. "target"
@@ -59,11 +60,13 @@ local umbralMarkInStage = 0
 local umbralFireInStage = 0
 local prevLunarMark = 0
 local prevLunarFire = 0
+local prevLunarFireBeforeCast = 0
 local prevStarfall = 0
 local prevAstralBulwark = 0
 local prevLunarCascade = 0
 local prevUmbralMark = 0
 local prevUmbralFire = 0
+local prevUmbralFireBeforeCast = 0
 local prevSingularity = 0
 
 --------------------------------------------------------------------------------
@@ -101,7 +104,7 @@ mod:SetAuraData({
 	{1270650, soundOnApplied = "warning", dispel = "magic", note = CL.tank_debuff}, -- Lunar Fire
 	{1270651, soundOnApplied = "warning", dispel = "magic", note = CL.tank_debuff}, -- Umbral Fire
 	{1271414, soundOnApplied = "underyou", soundOnAppliedDose = "none", mechanic = "snared"}, -- Collapsing Star
-	{1294914, soundOnApplied = "underyou", soundOnAppliedDose = "none"}, -- Umbral Collapse
+	{1294914, soundOnApplied = "underyou", soundOnAppliedDose = "none", mechanic = "snared"}, -- Umbral Collapse
 	{1293991, soundOnApplied = "alarm"}, -- Singularity
 })
 
@@ -199,11 +202,13 @@ function mod:OnEncounterStart()
 	umbralFireInStage = 0
 	prevLunarMark = 0
 	prevLunarFire = 0
+	prevLunarFireBeforeCast = 0
 	prevStarfall = 0
 	prevAstralBulwark = 0
 	prevLunarCascade = 0
 	prevUmbralMark = 0
 	prevUmbralFire = 0
+	prevUmbralFireBeforeCast = 0
 	prevSingularity = 0
 	prevLunarMarkWasFallback = false
 	prevLunarFireWasFallback = false
@@ -247,6 +252,7 @@ end
 local function clearCastEntry(castBarID)
 	if not castBarID then return end
 	local castStart = castCollector[castBarID]
+	local handled = castHandled[castBarID] or activeCastHandled
 	castCollector[castBarID] = nil
 	castHandled[castBarID] = nil
 	activeCastUnits[castBarID] = nil
@@ -254,9 +260,48 @@ local function clearCastEntry(castBarID)
 		if getActiveCastUnit() then
 			return
 		end
+		mod:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 		if activeCastBarMsg then
 			mod:StopCastBar(activeCastBarMsg)
 			activeCastBarMsg = nil
+		end
+		if handled == 1270650 and lunarFireInStage > 0 then
+			local lunarFireText = CL.count:format(mod:GetRename(1270650), lunarFireCount)
+			mod:StopBar(lunarFireText)
+			mod:CancelCallback(1270650)
+			lunarFireCount = lunarFireCount - 1
+			lunarFireInStage = lunarFireInStage - 1
+			prevLunarFire = prevLunarFireBeforeCast
+		elseif handled == 1270651 and umbralFireInStage > 0 then
+			local umbralFireText = CL.count:format(mod:GetRename(1270651), umbralFireCount)
+			mod:StopBar(umbralFireText)
+			mod:CancelCallback(1270651)
+			umbralFireCount = umbralFireCount - 1
+			umbralFireInStage = umbralFireInStage - 1
+			prevUmbralFire = prevUmbralFireBeforeCast
+		end
+	end
+end
+
+local function checkOverlapStarfall()
+	local castUnit = getActiveCastUnit()
+	if castUnit and activeCastStart and not activeCastHandled then
+		if mod:GetStage() == 1 and starfallInStage == 1 then
+			local checkNow = GetTime()
+			local elapsedOffset = checkNow - activeCastStart
+			activeCastHandled = 1286114
+			for trackedCastBarID in next, activeCastUnits do
+				castHandled[trackedCastBarID] = 1286114
+			end
+			mod:Starfall(elapsedOffset)
+		end
+	elseif polledBossUnit and polledBossCastStart and not polledBossCastHandled then
+		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(polledBossUnit)
+		if currentCastBarID and currentCastBarID == polledBossCastBarID and mod:GetStage() == 1 and starfallInStage == 1 then
+			local checkNow = GetTime()
+			local elapsedOffset = checkNow - polledBossCastStart
+			polledBossCastHandled = 1286114
+			mod:Starfall(elapsedOffset)
 		end
 	end
 end
@@ -272,13 +317,16 @@ local function onBossCastStart(now, offset, unit)
 		elseif lunarCascadeInStage == 0 and astralBulwarkInStage == 1 and castTime - prevAstralBulwark >= 2.0 and castTime - prevAstralBulwark < 7.0 then
 			mod:LunarCascade(offset)
 			return 1288388
-		elseif astralBulwarkInStage == 0 and (elapsed >= 59.8 or (starfallInStage >= 3 and lunarMarkInStage >= 3)) then
+		elseif astralBulwarkInStage == 0 and (elapsed >= 59.9 or (starfallInStage >= 3 and lunarMarkInStage >= 3)) then
 			mod:AstralBulwark(offset)
 			return 1271632
 		elseif not hasSpellTarget and starfallInStage == 0 and elapsed >= 16.0 and elapsed < 24.0 then
 			mod:Starfall(offset)
 			return 1286114
-		elseif not hasSpellTarget and starfallInStage >= 1 and starfallInStage < 3 and castTime - prevStarfall >= 17.4 then
+		elseif not hasSpellTarget and starfallInStage == 1 and lunarMarkInStage == 1 and castTime - prevStarfall >= 17.2 and castTime - prevLunarMark >= 20.5 then
+			mod:ScheduleCallback(BOSS_CAST_CHECK_CALLBACK_ID, 1.75 - offset, checkOverlapStarfall)
+			return nil
+		elseif not hasSpellTarget and starfallInStage >= 1 and starfallInStage < 3 and castTime - prevStarfall >= 17.3 then
 			mod:Starfall(offset)
 			return 1286114
 		elseif not hasSpellTarget and lunarMarkInStage == 0 and elapsed >= 10.0 and elapsed < 16.5 then
@@ -287,13 +335,13 @@ local function onBossCastStart(now, offset, unit)
 		elseif not hasSpellTarget and lunarMarkInStage >= 1 and lunarMarkInStage < 3 and castTime - prevLunarMark >= 20.5 then
 			mod:LunarMark(offset)
 			return 1271351
-		elseif lunarFireInStage == 0 and elapsed >= 6.0 and elapsed < 10.5 then
+		elseif not unit and lunarFireInStage == 0 and elapsed >= 6.0 and elapsed < 10.5 then
 			mod:LunarFire(offset, false, unit)
 			return 1270650
-		elseif lunarFireInStage == 1 and starfallInStage >= 2 and castTime - prevLunarFire >= 29.0 and castTime - prevLunarFire < 36.0 and castTime - prevStarfall < 15.0 and castTime - prevLunarMark < 20.0 then
+		elseif not unit and lunarFireInStage == 1 and starfallInStage >= 2 and castTime - prevLunarFire >= 29.0 and castTime - prevLunarFire < 36.0 and castTime - prevStarfall < 15.0 and castTime - prevLunarMark < 20.0 then
 			mod:LunarFire(offset, false, unit)
 			return 1270650
-		elseif prevLunarFireWasFallback and lunarFireInStage <= 2 and castTime - prevLunarFire < 4.0 then
+		elseif (hasSpellTarget or not unit) and prevLunarFireWasFallback and lunarFireInStage <= 2 and castTime - prevLunarFire < 4.0 then
 			prevLunarFire = castTime
 			prevLunarFireWasFallback = false
 			if unit then
@@ -302,7 +350,7 @@ local function onBossCastStart(now, offset, unit)
 			end
 			if lunarFireInStage < 2 then
 				local nextLunarFireText = CL.count:format(mod:GetRename(1270650), lunarFireCount)
-				mod:Bar(1270650, 31.6 - offset, nextLunarFireText)
+				mod:Bar(1270650, {31.6 - offset, 31.6}, nextLunarFireText)
 				mod:ScheduleCallback(1270650, 35.0 - offset, function() mod:LunarFire(3.4, true) end)
 			end
 			return 1270650
@@ -311,9 +359,9 @@ local function onBossCastStart(now, offset, unit)
 			prevLunarMarkWasFallback = false
 			if lunarMarkInStage < 3 then
 				local cd = lunarMarkInStage == 1 and 21.9 or 24.3
-				local fb = lunarMarkInStage == 1 and 24.0 or 26.5
+				local fb = lunarMarkInStage == 1 and 27.0 or 26.5
 				local nextLunarMarkText = CL.count:format(mod:GetRename(1271351), lunarMarkCount)
-				mod:Bar(1271351, cd - offset, nextLunarMarkText)
+				mod:Bar(1271351, {cd - offset, cd}, nextLunarMarkText)
 				mod:ScheduleCallback(1271351, fb - offset, function() mod:LunarMark(fb - cd, true) end)
 			end
 			return 1271351
@@ -322,7 +370,7 @@ local function onBossCastStart(now, offset, unit)
 			prevStarfallWasFallback = false
 			if starfallInStage < 3 then
 				local nextStarfallText = CL.count:format(mod:GetRename(1286114), starfallCount)
-				mod:Bar(1286114, 18.2 - offset, nextStarfallText)
+				mod:Bar(1286114, {18.2 - offset, 18.2}, nextStarfallText)
 				mod:ScheduleCallback(1286114, 20.5 - offset, function() mod:Starfall(2.3, true) end)
 			end
 			return 1286114
@@ -338,7 +386,7 @@ local function onBossCastStart(now, offset, unit)
 		elseif not hasSpellTarget and ((umbralMarkInStage == 0 and elapsed < 12.0) or (umbralMarkInStage == 1 and castTime - prevUmbralMark >= 28.0)) then
 			mod:UmbralMark(offset)
 			return 1271352
-		elseif umbralFireInStage < 2 and castTime - prevUmbralMark >= 7.0 and castTime - prevUmbralMark < 14.0 and (prevUmbralFire == 0 or castTime - prevUmbralFire > 25.0) then
+		elseif not unit and umbralFireInStage < 2 and castTime - prevUmbralMark >= 7.0 and castTime - prevUmbralMark < 14.0 and (prevUmbralFire == 0 or castTime - prevUmbralFire > 25.0) then
 			mod:UmbralFire(offset, false, unit)
 			return 1270651
 		elseif not hasSpellTarget and prevUmbralMarkWasFallback and umbralMarkInStage <= 2 and castTime - prevUmbralMark < 4.0 then
@@ -346,11 +394,11 @@ local function onBossCastStart(now, offset, unit)
 			prevUmbralMarkWasFallback = false
 			if umbralMarkInStage < 2 then
 				local nextUmbralMarkText = CL.count:format(mod:GetRename(1271352), umbralMarkCount)
-				mod:Bar(1271352, 31.6 - offset, nextUmbralMarkText)
+				mod:Bar(1271352, {31.6 - offset, 31.6}, nextUmbralMarkText)
 				mod:ScheduleCallback(1271352, 33.5 - offset, function() mod:UmbralMark(1.9, true) end)
 			end
 			return 1271352
-		elseif prevUmbralFireWasFallback and umbralFireInStage <= 2 and castTime - prevUmbralFire < 4.0 then
+		elseif (hasSpellTarget or not unit) and prevUmbralFireWasFallback and umbralFireInStage <= 2 and castTime - prevUmbralFire < 4.0 then
 			prevUmbralFire = castTime
 			prevUmbralFireWasFallback = false
 			if unit then
@@ -359,7 +407,7 @@ local function onBossCastStart(now, offset, unit)
 			end
 			if umbralFireInStage < 2 then
 				local nextUmbralFireText = CL.count:format(mod:GetRename(1270651), umbralFireCount)
-				mod:Bar(1270651, 31.6 - offset, nextUmbralFireText)
+				mod:Bar(1270651, {31.6 - offset, 31.6}, nextUmbralFireText)
 				mod:ScheduleCallback(1270651, 33.5 - offset, function() mod:UmbralFire(1.9, true) end)
 			end
 			return 1270651
@@ -368,7 +416,7 @@ local function onBossCastStart(now, offset, unit)
 	return nil
 end
 
-local function onBossCastEnd(now, castStart, castDuration, elapsedOffset)
+local function onBossCastEnd(now, castStart, castDuration, elapsedOffset, unit)
 	local castElapsed = castStart - stage1StartTime
 	if castDuration >= 2.3 and castDuration < 2.9 then -- Starfall (2.5s)
 		if now - prevStarfall > 14 then
@@ -385,7 +433,7 @@ local function onBossCastEnd(now, castStart, castDuration, elapsedOffset)
 	elseif castDuration >= 1.2 and castDuration < 1.8 then -- Lunar/Umbral Mark or Fire (1.5s)
 		if mod:GetStage() == 1 then
 			if lunarFireInStage < 2 and (prevLunarFire == 0 or castStart - prevLunarFire > 25) and ((lunarFireInStage == 0 and castElapsed >= 6.0 and castElapsed < 10.5) or (lunarFireInStage == 1 and starfallInStage >= 2 and castStart - prevLunarFire >= 29.0 and castStart - prevLunarFire < 36.0 and castStart - prevStarfall < 15.0 and castStart - prevLunarMark < 20.0)) then
-				mod:LunarFire(elapsedOffset)
+				mod:LunarFire(elapsedOffset, false, unit)
 			elseif lunarMarkInStage < 3 and (prevLunarMark == 0 or castStart - prevLunarMark > 15) and ((lunarMarkInStage == 0 and castElapsed >= 10.0 and castElapsed < 16.5) or (lunarMarkInStage >= 1 and castStart - prevLunarMark >= 20.5)) then
 				mod:LunarMark(elapsedOffset)
 			end
@@ -393,7 +441,7 @@ local function onBossCastEnd(now, castStart, castDuration, elapsedOffset)
 			if (umbralMarkInStage == 0 and castStart - stage2StartTime < 12.0) or (umbralMarkInStage == 1 and castStart - prevUmbralMark >= 28.0) then
 				mod:UmbralMark(elapsedOffset)
 			elseif umbralFireInStage < 2 and castStart - prevUmbralMark >= 7.0 and castStart - prevUmbralMark < 14.0 and (prevUmbralFire == 0 or castStart - prevUmbralFire > 25.0) then
-				mod:UmbralFire(elapsedOffset)
+				mod:UmbralFire(elapsedOffset, false, unit)
 			end
 		end
 	end
@@ -422,6 +470,14 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 			castCollector[castBarID] = activeCastStart
 			castHandled[castBarID] = activeCastHandled
 			activeCastUnits[castBarID] = unit
+		elseif polledBossCastStart and now - polledBossCastStart < 3.0 then
+			activeCastStart = polledBossCastStart
+			activeCastUnits = { [castBarID] = unit }
+			activeCastHandled = polledBossCastHandled
+			castCollector = { [castBarID] = polledBossCastStart }
+			castHandled = { [castBarID] = polledBossCastHandled }
+			polledBossCastStart = nil
+			polledBossCastHandled = nil
 		end
 		return
 	end
@@ -433,20 +489,24 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		return
 	end
 
+	if polledBossCastStart and now - polledBossCastStart < 0.8 then
+		activeCastStart = polledBossCastStart
+		activeCastUnits = { [castBarID] = unit }
+		activeCastHandled = polledBossCastHandled
+		castCollector = { [castBarID] = polledBossCastStart }
+		castHandled = { [castBarID] = polledBossCastHandled }
+		polledBossCastStart = nil
+		polledBossCastHandled = nil
+		return
+	end
+
+	self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 	activeCastStart = now
 	activeCastUnits = { [castBarID] = unit }
 	activeCastHandled = nil
 	activeCastBarMsg = nil
 	castCollector = { [castBarID] = now }
 	castHandled = {}
-
-	if polledBossCastStart and now - polledBossCastStart < 0.8 and polledBossCastHandled then
-		activeCastHandled = polledBossCastHandled
-		castHandled[castBarID] = polledBossCastHandled
-		polledBossCastStart = nil
-		polledBossCastHandled = nil
-		return
-	end
 	polledBossCastStart = nil
 	polledBossCastHandled = nil
 
@@ -460,15 +520,18 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	local castStart = castCollector[castBarID]
 	if not castStart then return end
 	local handled = castHandled[castBarID]
-	if activeCastUnits[castBarID] or activeCastStart == castStart then
-		activeCastBarMsg = nil
-	end
-	clearCastEntry(castBarID)
+	self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
+	activeCastStart = nil
+	activeCastUnits = {}
+	activeCastHandled = nil
+	activeCastBarMsg = nil
+	castCollector = {}
+	castHandled = {}
 	if handled then return end
 
 	local now = GetTime()
 	local castDuration = now - castStart
-	onBossCastEnd(now, castStart, castDuration, castDuration)
+	onBossCastEnd(now, castStart, castDuration, castDuration, unit)
 end
 
 function mod:UNIT_SPELLCAST_STOP(_, _, _, _, castBarID)
@@ -541,6 +604,9 @@ function mod:PollRaidTargets()
 					polledBossIgnoredCastBarID = newCastBarID
 				end
 			else
+				if not activeCastStart then
+					self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
+				end
 				polledBossUnit = nil
 				polledBossCastBarID = nil
 				polledBossCastStart = nil
@@ -569,12 +635,13 @@ function mod:PollRaidTargets()
 					local elapsedFromStart = now - polledBossCastStart
 					local wasHandled = polledBossCastHandled
 					local castStart = polledBossCastStart
+					self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 					polledBossCastStart = nil
 					polledBossCastBarID = nil
 					polledBossCastHandled = nil
 					activeCastBarMsg = nil
 					if not wasHandled then
-						onBossCastEnd(now, castStart, castDuration, elapsedFromStart)
+						onBossCastEnd(now, castStart, castDuration, elapsedFromStart, polledBossUnit)
 					end
 				end
 			end
@@ -620,16 +687,16 @@ function mod:LunarMark(offset, isFallback)
 	if lunarMarkInStage == 1 then
 		local nextLunarMarkText = CL.count:format(self:GetRename(1271351), lunarMarkCount)
 		self:Bar(1271351, 21.9 - offset, nextLunarMarkText)
-		self:ScheduleCallback(1271351, 24.0 - offset, function() self:LunarMark(2.1, true) end)
+		self:ScheduleCallback(1271351, 27.0 - offset, function() self:LunarMark(5.1, true) end)
 		if not isFallback then
 			if starfallInStage == 0 then
 				local starfallText = CL.count:format(self:GetRename(1286114), starfallCount)
-				self:Bar(1286114, 6.1 - offset, starfallText)
+				self:Bar(1286114, {6.1 - offset, 18.2}, starfallText)
 				self:ScheduleCallback(1286114, 8.0 - offset, function() self:Starfall(1.9, true) end)
 			end
 			if astralBulwarkInStage == 0 then
 				local astralBulwarkText = CL.count:format(self:GetRename(1271632), astralBulwarkCount)
-				self:Bar(1271632, 48.5 - offset, astralBulwarkText)
+				self:Bar(1271632, {48.5 - offset, 60.7}, astralBulwarkText)
 				self:ScheduleCallback(1271632, 50.5 - offset, function() self:AstralBulwark(2.0) end)
 			end
 		end
@@ -637,9 +704,14 @@ function mod:LunarMark(offset, isFallback)
 		local nextLunarMarkText = CL.count:format(self:GetRename(1271351), lunarMarkCount)
 		self:Bar(1271351, 24.3 - offset, nextLunarMarkText)
 		self:ScheduleCallback(1271351, 26.5 - offset, function() self:LunarMark(2.2, true) end)
+		if not isFallback and starfallInStage == 1 then
+			local starfallText = CL.count:format(self:GetRename(1286114), starfallCount)
+			self:Bar(1286114, {2.4 - offset, 18.2}, starfallText)
+			self:ScheduleCallback(1286114, 4.5 - offset, function() self:Starfall(2.1, true) end)
+		end
 	elseif lunarMarkInStage == 3 and not isFallback and astralBulwarkInStage == 0 then
 		local astralBulwarkText = CL.count:format(self:GetRename(1271632), astralBulwarkCount)
-		self:Bar(1271632, 2.4 - offset, astralBulwarkText)
+		self:Bar(1271632, {2.4 - offset, 60.7}, astralBulwarkText)
 		self:ScheduleCallback(1271632, 4.5 - offset, function() self:AstralBulwark(2.1) end)
 	end
 	self:PlaySound(1271351, "alert")
@@ -647,6 +719,7 @@ end
 
 function mod:LunarFire(offset, isFallback, unit)
 	offset = offset or 0
+	prevLunarFireBeforeCast = prevLunarFire
 	prevLunarFire = GetTime() - offset
 	prevLunarFireWasFallback = isFallback and true or false
 	self:CancelCallback(1270650)
@@ -688,17 +761,17 @@ function mod:Starfall(offset, isFallback)
 		if starfallInStage == 2 then
 			if lunarMarkInStage == 1 then
 				local lunarMarkText = CL.count:format(self:GetRename(1271351), lunarMarkCount)
-				self:Bar(1271351, 3.6 - offset, lunarMarkText)
+				self:Bar(1271351, {3.6 - offset, 21.9}, lunarMarkText)
 				self:ScheduleCallback(1271351, 5.5 - offset, function() self:LunarMark(1.9, true) end)
 			end
-			if lunarFireInStage == 1 then
+			if lunarFireInStage == 1 and lunarMarkInStage >= 2 then
 				local lunarFireText = CL.count:format(self:GetRename(1270650), lunarFireCount)
-				self:Bar(1270650, 3.6 - offset, lunarFireText)
+				self:Bar(1270650, {3.6 - offset, 31.6}, lunarFireText)
 				self:ScheduleCallback(1270650, 6.5 - offset, function() self:LunarFire(2.9, true) end)
 			end
 		elseif starfallInStage == 3 and lunarMarkInStage == 2 and prevStarfall - prevLunarMark >= 18.0 and prevStarfall - stage1StartTime < 56.3 then
 			local lunarMarkText = CL.count:format(self:GetRename(1271351), lunarMarkCount)
-			self:Bar(1271351, 3.6 - offset, lunarMarkText)
+			self:Bar(1271351, {3.6 - offset, 24.3}, lunarMarkText)
 		end
 	end
 	self:PlaySound(1286114, "alarm")
@@ -756,6 +829,7 @@ function mod:StartStage2()
 	self:CancelCallback(1271632)
 	self:CancelCallback(1288388)
 	self:CancelCallback(STAGE2_CALLBACK_ID)
+	self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 	activeCastStart = nil
 	activeCastUnits = {}
 	activeCastHandled = nil
@@ -801,12 +875,17 @@ function mod:UmbralMark(offset, isFallback)
 		local nextUmbralMarkText = CL.count:format(self:GetRename(1271352), umbralMarkCount)
 		self:Bar(1271352, 31.6 - offset, nextUmbralMarkText)
 		self:ScheduleCallback(1271352, 33.5 - offset, function() self:UmbralMark(1.9, true) end)
+	elseif not isFallback and umbralFireInStage == 1 then
+		local nextUmbralFireText = CL.count:format(self:GetRename(1270651), umbralFireCount)
+		self:Bar(1270651, {9.7 - offset, 31.6}, nextUmbralFireText)
+		self:ScheduleCallback(1270651, 11.8 - offset, function() self:UmbralFire(2.1, true) end)
 	end
 	self:PlaySound(1271352, "alert")
 end
 
 function mod:UmbralFire(offset, isFallback, unit)
 	offset = offset or 0
+	prevUmbralFireBeforeCast = prevUmbralFire
 	prevUmbralFire = GetTime() - offset
 	prevUmbralFireWasFallback = isFallback and true or false
 	self:CancelCallback(1270651)
@@ -860,6 +939,7 @@ function mod:StartStage1(offset)
 	if self:GetStage() == 1 then return end
 	offset = offset or 0
 	self:CancelCallback(STAGE1_CALLBACK_ID)
+	self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 	activeCastStart = nil
 	activeCastUnits = {}
 	activeCastHandled = nil
