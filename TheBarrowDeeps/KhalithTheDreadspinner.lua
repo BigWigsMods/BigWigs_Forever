@@ -390,7 +390,8 @@ function mod:DreadfulPierce(castBarID, offset, unit)
 			local blightRemaining = nextRuinousBlight - now
 			if blightRemaining > 0 then
 				local blightMsg = CL.count:format(self:GetRename(1292328), ruinousBlightCount)
-				self:Bar(1292328, blightRemaining, blightMsg)
+				local maxTime = ruinousBlightCount == 1 and 20.55 or 25.54
+				self:Bar(1292328, {blightRemaining, maxTime}, blightMsg)
 				self:ScheduleCallbackAt(1292328, nextRuinousBlight, function() self:RuinousBlightTimer() end)
 			end
 		elseif prevRuinousBlight > 0 and prevRuinousBlight >= dpStart - 0.55 and prevRuinousBlight <= dpEnd + 0.43 then
@@ -399,7 +400,7 @@ function mod:DreadfulPierce(castBarID, offset, unit)
 			local blightRemaining = nextRuinousBlight - now
 			if blightRemaining > 0 then
 				local blightMsg = CL.count:format(self:GetRename(1292328), ruinousBlightCount)
-				self:Bar(1292328, blightRemaining, blightMsg)
+				self:Bar(1292328, {blightRemaining, 25.54}, blightMsg)
 				self:ScheduleCallbackAt(1292328, nextRuinousBlight, function() self:RuinousBlightTimer() end)
 			end
 		end

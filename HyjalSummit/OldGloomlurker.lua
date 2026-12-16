@@ -209,7 +209,7 @@ local function scheduleMournfulBlow(targetTime, now, minRemaining)
 	if remaining > (minRemaining or 0) then
 		nextMournfulBlowTime = targetTime
 		local mournfulBlowText = CL.count:format(mod:GetRename(1306438), mournfulBlowCount)
-		mod:Bar(1306438, remaining, mournfulBlowText)
+		mod:Bar(1306438, {remaining, 35.2}, mournfulBlowText)
 		mod:ScheduleCallback(1306438, remaining, function() mod:MournfulBlow() end)
 	end
 end
@@ -455,7 +455,7 @@ function mod:BeseechTheMists(offset, silent, isFallback)
 	if minWailRemaining > 0 and nextGruesomeWailTime - now < minWailRemaining then
 		nextGruesomeWailTime = now + minWailRemaining
 		local gruesomeWailText = CL.count:format(self:GetRename(1271848), gruesomeWailCount)
-		self:CDBar(1271848, minWailRemaining, gruesomeWailText)
+		self:CDBar(1271848, {minWailRemaining, 15.8}, gruesomeWailText)
 	end
 
 	if not isFallback and mournfulBlowCount == 1 then

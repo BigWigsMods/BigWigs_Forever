@@ -207,7 +207,7 @@ local function extendWildSlashBar(minRemaining, now)
 	if minRemaining > 0 and nextWildSlashTime - now < minRemaining then
 		nextWildSlashTime = now + minRemaining
 		local wildSlashText = CL.count:format(mod:GetRename(1250494), wildSlashCount)
-		mod:CDBar(1250494, minRemaining, wildSlashText)
+		mod:CDBar(1250494, {minRemaining, 16.6}, wildSlashText)
 	end
 end
 

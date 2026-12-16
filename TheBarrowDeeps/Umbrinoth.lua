@@ -206,7 +206,8 @@ local function extendInfernalSlashBar(minRemaining, now)
 	if minRemaining > 0 and nextInfernalSlashTime - now < minRemaining then
 		nextInfernalSlashTime = now + minRemaining
 		local slashText = CL.count:format(mod:GetRename(1295903), infernalSlashCount)
-		mod:CDBar(1295903, minRemaining, slashText)
+		local maxTime = infernalSlashCount == 1 and 10.0 or 16.9
+		mod:CDBar(1295903, {minRemaining, maxTime}, slashText)
 	end
 end
 
@@ -217,7 +218,8 @@ local function extendMarksOfTheLegionBar(castStart, lockEnd, now)
 			local remaining = nextMarksOfTheLegionTime - now
 			if remaining > 0 then
 				local marksMsg = CL.count:format(mod:GetRename(1296016), marksOfTheLegionCount)
-				mod:Bar(1296016, remaining, marksMsg)
+				local maxTime = marksOfTheLegionCount == 1 and 15.6 or 40.1
+				mod:Bar(1296016, {remaining, maxTime}, marksMsg)
 				mod:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime, function() mod:MarksOfTheLegionTimer() end)
 			end
 		elseif prevMarksOfTheLegionTime > 0 and prevMarksOfTheLegionTime >= castStart - 0.5 and prevMarksOfTheLegionTime < lockEnd then
@@ -226,7 +228,7 @@ local function extendMarksOfTheLegionBar(castStart, lockEnd, now)
 			local remaining = nextMarksOfTheLegionTime - now
 			if remaining > 0 then
 				local marksMsg = CL.count:format(mod:GetRename(1296016), marksOfTheLegionCount)
-				mod:Bar(1296016, remaining, marksMsg)
+				mod:Bar(1296016, {remaining, 40.1}, marksMsg)
 				mod:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime, function() mod:MarksOfTheLegionTimer() end)
 			end
 		end
@@ -528,7 +530,8 @@ function mod:NetherTear(offset)
 	if minRainRemaining > 0 and nextRainOfChaosTime - now < minRainRemaining then
 		nextRainOfChaosTime = now + minRainRemaining
 		local rainText = CL.count:format(self:GetRename(1295719), rainOfChaosCount)
-		self:CDBar(1295719, minRainRemaining, rainText)
+		local maxTime = rainOfChaosCount == 1 and 30.2 or 31.5
+		self:CDBar(1295719, {minRainRemaining, maxTime}, rainText)
 	end
 	extendMarksOfTheLegionBar(castStart, castStart + 3.6, now)
 end
