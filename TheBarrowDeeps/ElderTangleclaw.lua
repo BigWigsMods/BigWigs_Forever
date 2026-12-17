@@ -14,13 +14,13 @@ mod:SetAllowWin(true)
 
 local castCollector = {}
 local activeCastStart = nil
-local activeCastBarMsg = nil
+local activeCastUnits = {}
+local activeCastBarText = nil
 local chainLightningCount = 1
 local summonTotemCount = 1
 local prevChainLightning = 0
-local prevChainLightningBackup = 0
+local savedChainLightningTime = 0
 local prevSummonTotem = 0
-local prevYell = 0
 local pullTime = 0
 
 --------------------------------------------------------------------------------
@@ -63,18 +63,18 @@ end
 function mod:OnEncounterStart()
 	castCollector = {}
 	activeCastStart = nil
-	activeCastBarMsg = nil
+	activeCastUnits = {}
+	activeCastBarText = nil
 	chainLightningCount = 1
 	summonTotemCount = 1
 	prevChainLightning = 0
-	prevChainLightningBackup = 0
+	savedChainLightningTime = 0
 	prevSummonTotem = 0
-	prevYell = 0
 
 	pullTime = GetTime()
 
-	self:CDBar(1302131, 4.4, CL.count:format(self:GetRename(1302131), chainLightningCount)) -- Chain Lightning
-	self:CDBar(1298801, 12.9, CL.count:format(self:GetRename(1298801), summonTotemCount)) -- Summon Totem
+	self:CDBar(1302131, 4.3, CL.count:format(self:GetRename(1302131), chainLightningCount)) -- Chain Lightning
+	self:CDBar(1298801, 13.0, CL.count:format(self:GetRename(1298801), summonTotemCount)) -- Summon Totem
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
@@ -87,20 +87,43 @@ end
 -- Event Handlers
 --
 
-local function clearCastEntry(castBarID)
+local function getActiveCastUnit()
+	for trackedCastBarID, unit in next, activeCastUnits do
+		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
+		if currentCastBarID == trackedCastBarID then
+			return unit
+		end
+		activeCastUnits[trackedCastBarID] = nil
+		castCollector[trackedCastBarID] = nil
+	end
+	return nil
+end
+
+local function clearCastEntry(castBarID, isSucceeded)
 	if not castBarID then return end
 	local castStart = castCollector[castBarID]
+	local wasActiveUnit = activeCastUnits[castBarID]
 	castCollector[castBarID] = nil
-	if castStart and activeCastStart == castStart then
+	activeCastUnits[castBarID] = nil
+	if wasActiveUnit or (castStart and activeCastStart == castStart) then
+		if not isSucceeded and getActiveCastUnit() then
+			return
+		end
+		for trackedCastBarID in next, activeCastUnits do
+			castCollector[trackedCastBarID] = nil
+		end
 		activeCastStart = nil
-		if activeCastBarMsg then
-			mod:StopCastBar(activeCastBarMsg)
-			activeCastBarMsg = nil
-			mod:StopBar(CL.count:format(mod:GetRename(1302131), chainLightningCount))
-			if chainLightningCount > 1 then
-				chainLightningCount = chainLightningCount - 1
+		activeCastUnits = {}
+		if activeCastBarText then
+			if not isSucceeded then
+				mod:StopCastBar(activeCastBarText)
+				mod:StopBar(CL.count:format(mod:GetRename(1302131), chainLightningCount))
+				if chainLightningCount > 1 then
+					chainLightningCount = chainLightningCount - 1
+				end
+				prevChainLightning = savedChainLightningTime
 			end
-			prevChainLightning = prevChainLightningBackup
+			activeCastBarText = nil
 		end
 	end
 end
@@ -112,17 +135,23 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	if not castGUID then
 		if activeCastStart and now - activeCastStart < 5.0 then
 			castCollector[castBarID] = activeCastStart
+			activeCastUnits[castBarID] = unit
 		end
 		return
 	end
 
 	if activeCastStart and now - activeCastStart < 1 then
 		castCollector[castBarID] = activeCastStart
+		activeCastUnits[castBarID] = unit
 		return
 	end
 
+	for trackedCastBarID in next, activeCastUnits do
+		castCollector[trackedCastBarID] = nil
+	end
 	activeCastStart = now
-	activeCastBarMsg = nil
+	activeCastUnits = { [castBarID] = unit }
+	activeCastBarText = nil
 	castCollector[castBarID] = now
 
 	if prevChainLightning == 0 or now - prevChainLightning > 8 then
@@ -133,10 +162,7 @@ end
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 	local castStart = castCollector[castBarID]
-	if castStart and activeCastStart == castStart then
-		activeCastBarMsg = nil
-	end
-	clearCastEntry(castBarID)
+	clearCastEntry(castBarID, true)
 
 	if castStart then
 		local now = GetTime()
@@ -158,12 +184,8 @@ function mod:CHAT_MSG_MONSTER_YELL()
 	local now = GetTime()
 	if now - pullTime < 5 then return end
 
-	if prevYell > 0 and now - prevYell >= 0.4 and now - prevYell <= 1.5 and (prevSummonTotem == 0 or now - prevSummonTotem >= 35) then
-		local offset = now - prevYell
-		prevYell = 0
-		self:SummonTotem(offset)
-	else
-		prevYell = now
+	if prevSummonTotem == 0 or now - prevSummonTotem >= 35 then
+		self:SummonTotem()
 	end
 end
 
@@ -171,34 +193,29 @@ function mod:ChainLightning(offset, unit)
 	offset = offset or 0
 	local now = GetTime()
 	if prevChainLightning > 0 and now - prevChainLightning < 8 then return end
-	prevChainLightningBackup = prevChainLightning
+	savedChainLightningTime = prevChainLightning
 	prevChainLightning = now - offset
 
-	local rename = self:GetRename(1302131)
-	local msg = CL.count:format(rename, chainLightningCount)
-	self:StopBar(msg)
-	self:SecretTargetMessage(1302131, "orange", unit, msg)
+	local chainLightningText = CL.count:format(self:GetRename(1302131), chainLightningCount)
+	self:StopBar(chainLightningText)
+	self:SecretTargetMessage(1302131, "orange", unit, chainLightningText)
 	local remaining = 3 - offset
 	if remaining > 0.3 then
-		self:CastBar(1302131, remaining, msg)
-		activeCastBarMsg = msg
+		self:CastBar(1302131, remaining, chainLightningText)
+		activeCastBarText = chainLightningText
 	end
 	chainLightningCount = chainLightningCount + 1
-	local nextText = CL.count:format(rename, chainLightningCount)
-	self:CDBar(1302131, 12.0 - offset, nextText)
+	self:CDBar(1302131, 12.1 - offset, CL.count:format(self:GetRename(1302131), chainLightningCount))
 	self:PlaySound(1302131, "alert")
 end
 
-function mod:SummonTotem(offset)
-	offset = offset or 0
-	prevSummonTotem = GetTime() - offset
+function mod:SummonTotem()
+	prevSummonTotem = GetTime()
 
-	local rename = self:GetRename(1298801)
-	local msg = CL.count:format(rename, summonTotemCount)
-	self:StopBar(msg)
-	self:Message(1298801, "yellow", msg)
+	local summonTotemText = CL.count:format(self:GetRename(1298801), summonTotemCount)
+	self:StopBar(summonTotemText)
+	self:Message(1298801, "yellow", summonTotemText)
 	summonTotemCount = summonTotemCount + 1
-	local nextText = CL.count:format(rename, summonTotemCount)
-	self:CDBar(1298801, {42.2 - offset, nil, 15}, nextText)
+	self:CDBar(1298801, {42.4, nil, 15}, CL.count:format(self:GetRename(1298801), summonTotemCount))
 	self:PlaySound(1298801, "long")
 end

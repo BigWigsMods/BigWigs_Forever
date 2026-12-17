@@ -19,21 +19,30 @@ for i = 1, 40 do
 end
 
 local castCollector = {}
-local castHandled = {}
+local castSpellIDs = {}
 local activeCastStart = nil
 local activeCastUnits = {}
-local activeCastHandled = nil
-local activeCastBarMsg = nil
+local activeCastSpellID = nil
+local activeCastBarText = nil
 local polledBossUnits = {}
 local polledBossUnit = nil
 local polledBossCastBarID = nil
 local polledBossCastStart = nil
-local polledBossCastHandled = nil
+local polledBossCastSpellID = nil
 local polledBossIgnoredCastBarID = nil
+local encounterStartTime = 0
 local arcaneOrbCount = 1
-local runicTempestCount = 0
-local inexorableAdvanceCount = 0
+local runicTempestCount = 1
+local inexorableAdvanceCount = 1
 local prevArcaneOrb = 0
+local prevInexorableAdvance = 0
+local orbInCycle = 0
+local hasPendingRunicTempest = false
+local lastArcaneCascadeStopTime = 0
+local lastArcaneCascadeStartTime = 0
+local lastPendingAdvanceYellTime = 0
+local inexorableAdvanceBarMaxTime = 45.3
+local runicTempestBarMaxTime = 25.1
 
 --------------------------------------------------------------------------------
 -- Localization
@@ -98,28 +107,34 @@ end
 
 function mod:OnEncounterStart()
 	castCollector = {}
-	castHandled = {}
+	castSpellIDs = {}
 	activeCastStart = nil
 	activeCastUnits = {}
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCastSpellID = nil
+	activeCastBarText = nil
 	polledBossUnits = {}
 	polledBossUnit = nil
 	polledBossCastBarID = nil
 	polledBossCastStart = nil
-	polledBossCastHandled = nil
+	polledBossCastSpellID = nil
 	polledBossIgnoredCastBarID = nil
+	encounterStartTime = GetTime()
 	arcaneOrbCount = 1
-	runicTempestCount = 0
-	inexorableAdvanceCount = 0
+	runicTempestCount = 1
+	inexorableAdvanceCount = 1
 	prevArcaneOrb = 0
+	prevInexorableAdvance = 0
+	orbInCycle = 0
+	hasPendingRunicTempest = false
+	lastArcaneCascadeStopTime = 0
+	lastArcaneCascadeStartTime = 0
+	lastPendingAdvanceYellTime = 0
+	inexorableAdvanceBarMaxTime = 45.3
+	runicTempestBarMaxTime = 25.1
 
-	local orbText = CL.count:format(self:GetRename(1295752), arcaneOrbCount)
-	self:CDBar(1295752, 18.0, orbText) -- Arcane Orb
-	local tempestText = CL.count:format(self:GetRename(1296873), 1)
-	self:Bar(1296873, 25.1, tempestText) -- Runic Tempest
-	local advanceText = CL.count:format(self:GetRename(1297898), 1)
-	self:Bar(1297898, 46.1, advanceText) -- Inexorable Advance
+	self:CDBar(1295752, 18.2, CL.count:format(self:GetRename(1295752), arcaneOrbCount)) -- Arcane Orb
+	self:Bar(1296873, 25.1, CL.count:format(self:GetRename(1296873), runicTempestCount)) -- Runic Tempest
+	self:CDBar(1297898, 45.3, CL.count:format(self:GetRename(1297898), inexorableAdvanceCount)) -- Inexorable Advance
 
 	scanRaidTargets()
 
@@ -127,6 +142,9 @@ function mod:OnEncounterStart()
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 	self:RegisterEvent("UNIT_SPELLCAST_STOP")
 	self:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
+	self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START")
+	self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
+	self:RegisterEvent("CHAT_MSG_MONSTER_YELL")
 	self:RegisterEvent("UNIT_TARGET")
 end
 
@@ -142,11 +160,11 @@ local function getActiveCastUnit()
 		end
 		activeCastUnits[trackedCastBarID] = nil
 		castCollector[trackedCastBarID] = nil
-		castHandled[trackedCastBarID] = nil
+		castSpellIDs[trackedCastBarID] = nil
 	end
 	activeCastStart = nil
 	activeCastUnits = {}
-	activeCastHandled = nil
+	activeCastSpellID = nil
 	return nil
 end
 
@@ -154,28 +172,25 @@ local function clearCastEntry(castBarID)
 	if not castBarID then return end
 	local castStart = castCollector[castBarID]
 	castCollector[castBarID] = nil
-	castHandled[castBarID] = nil
+	castSpellIDs[castBarID] = nil
 	activeCastUnits[castBarID] = nil
 	if castStart and activeCastStart == castStart then
 		if getActiveCastUnit() then
 			return
 		end
-		if activeCastBarMsg then
-			mod:StopCastBar(activeCastBarMsg)
-			activeCastBarMsg = nil
+		if activeCastBarText then
+			mod:StopCastBar(activeCastBarText)
+			activeCastBarText = nil
 		end
 		castCollector = {}
-		castHandled = {}
+		castSpellIDs = {}
 	end
 end
 
 local function stopEncounterBars()
-	local orbText = CL.count:format(mod:GetRename(1295752), arcaneOrbCount)
-	mod:StopBar(orbText)
-	local tempestText = CL.count:format(mod:GetRename(1296873), runicTempestCount > 0 and runicTempestCount or 1)
-	mod:StopBar(tempestText)
-	local advanceText = CL.count:format(mod:GetRename(1297898), inexorableAdvanceCount > 0 and inexorableAdvanceCount or 1)
-	mod:StopBar(advanceText)
+	mod:StopBar(CL.count:format(mod:GetRename(1295752), arcaneOrbCount))
+	mod:StopBar(CL.count:format(mod:GetRename(1296873), runicTempestCount))
+	mod:StopBar(CL.count:format(mod:GetRename(1297898), inexorableAdvanceCount))
 end
 
 local function handleBossCastStart(now, offset, unit)
@@ -199,64 +214,64 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	if not castGUID then
 		if activeCastStart and now - activeCastStart < 4.5 then
 			castCollector[castBarID] = activeCastStart
-			castHandled[castBarID] = activeCastHandled
+			castSpellIDs[castBarID] = activeCastSpellID
 			activeCastUnits[castBarID] = unit
 		elseif polledBossCastStart and now - polledBossCastStart < 4.5 then
 			activeCastStart = polledBossCastStart
 			activeCastUnits = { [castBarID] = unit }
-			activeCastHandled = polledBossCastHandled
+			activeCastSpellID = polledBossCastSpellID
 			castCollector = { [castBarID] = polledBossCastStart }
-			castHandled = { [castBarID] = polledBossCastHandled }
+			castSpellIDs = { [castBarID] = polledBossCastSpellID }
 			polledBossCastStart = nil
-			polledBossCastHandled = nil
+			polledBossCastSpellID = nil
 		end
 		return
 	end
 
 	if activeCastStart and now - activeCastStart < 0.8 then
 		castCollector[castBarID] = activeCastStart
-		castHandled[castBarID] = activeCastHandled
+		castSpellIDs[castBarID] = activeCastSpellID
 		activeCastUnits[castBarID] = unit
 		return
 	end
 
-	if polledBossCastStart and now - polledBossCastStart < 0.8 and polledBossCastHandled then
+	if polledBossCastStart and now - polledBossCastStart < 0.8 and polledBossCastSpellID then
 		activeCastStart = polledBossCastStart
 		activeCastUnits = { [castBarID] = unit }
-		activeCastHandled = polledBossCastHandled
+		activeCastSpellID = polledBossCastSpellID
 		castCollector = { [castBarID] = polledBossCastStart }
-		castHandled = { [castBarID] = polledBossCastHandled }
+		castSpellIDs = { [castBarID] = polledBossCastSpellID }
 		polledBossCastStart = nil
-		polledBossCastHandled = nil
+		polledBossCastSpellID = nil
 		return
 	end
 	polledBossCastStart = nil
-	polledBossCastHandled = nil
+	polledBossCastSpellID = nil
 
 	activeCastStart = now
 	activeCastUnits = { [castBarID] = unit }
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCastSpellID = nil
+	activeCastBarText = nil
 	castCollector = { [castBarID] = now }
-	castHandled = {}
+	castSpellIDs = {}
 
-	local handled = handleBossCastStart(now, 0, unit)
-	activeCastHandled = handled
-	castHandled[castBarID] = handled
+	local castSpellID = handleBossCastStart(now, 0, unit)
+	activeCastSpellID = castSpellID
+	castSpellIDs[castBarID] = castSpellID
 end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 	local castStart = castCollector[castBarID]
 	if not castStart then return end
-	local handled = castHandled[castBarID]
+	local castSpellID = castSpellIDs[castBarID]
 	activeCastStart = nil
 	activeCastUnits = {}
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCastSpellID = nil
+	activeCastBarText = nil
 	castCollector = {}
-	castHandled = {}
-	if handled then return end
+	castSpellIDs = {}
+	if castSpellID then return end
 
 	local castDuration = GetTime() - castStart
 	if castDuration >= 2.8 and castDuration < 4.2 and UnitSpellTargetName(unit) ~= nil then
@@ -270,6 +285,43 @@ end
 
 function mod:UNIT_SPELLCAST_INTERRUPTED(_, _, _, _, _, castBarID)
 	clearCastEntry(castBarID)
+end
+
+function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit)
+	if self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) or UnitIsDead(unit) then return end
+	local now = GetTime()
+	if now - lastArcaneCascadeStartTime < 2.0 then return end
+	lastArcaneCascadeStartTime = now
+	if orbInCycle == 2 and prevArcaneOrb > 0 and now - prevArcaneOrb >= 6.0 and now - prevArcaneOrb <= 9.5 and lastArcaneCascadeStopTime > 0 and now - lastArcaneCascadeStopTime >= 0.5 and now - lastArcaneCascadeStopTime <= 1.8 then
+		runicTempestCount = runicTempestCount + 1
+		self:Bar(1297898, {5.0, inexorableAdvanceBarMaxTime}, CL.count:format(self:GetRename(1297898), inexorableAdvanceCount))
+	end
+end
+
+function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, unit)
+	if self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) or UnitIsDead(unit) then return end
+	local now = GetTime()
+	if now - lastArcaneCascadeStopTime < 2.0 then return end
+	lastArcaneCascadeStopTime = now
+	if lastPendingAdvanceYellTime > 0 and now - lastPendingAdvanceYellTime <= 0.6 then
+		lastPendingAdvanceYellTime = 0
+		self:InexorableAdvance(0)
+	end
+end
+
+function mod:CHAT_MSG_MONSTER_YELL()
+	local now = GetTime()
+	if (activeCastStart and now - activeCastStart < 4.0) or (polledBossCastStart and now - polledBossCastStart < 4.0) or (prevArcaneOrb > 0 and now - prevArcaneOrb < 4.0) then return end
+	if prevInexorableAdvance == 0 then
+		if now - encounterStartTime < 38 then return end
+	elseif now - prevInexorableAdvance < 45 then
+		return
+	end
+	if lastArcaneCascadeStopTime > 0 and now - lastArcaneCascadeStopTime <= 0.6 then
+		self:InexorableAdvance(now - lastArcaneCascadeStopTime)
+	else
+		lastPendingAdvanceYellTime = now
+	end
 end
 
 function mod:UNIT_TARGET(_, unit)
@@ -290,15 +342,15 @@ function mod:PollRaidTargets()
 	local now = GetTime()
 	if activeCastStart and getActiveCastUnit() then
 		polledBossCastStart = nil
-		polledBossCastHandled = nil
+		polledBossCastSpellID = nil
 		if polledBossUnit and UnitCanAttack("player", polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 and not UnitIsDead(polledBossUnit) then
-			local _, _, _, _, _, _, _, _, _, nativeCastBarID = UnitCastingInfo(polledBossUnit)
-			polledBossCastBarID = nativeCastBarID
-			polledBossIgnoredCastBarID = nativeCastBarID
+			local _, _, _, _, _, _, _, _, _, directCastBarID = UnitCastingInfo(polledBossUnit)
+			polledBossCastBarID = directCastBarID
+			polledBossIgnoredCastBarID = directCastBarID
 		end
 	else
-		local bossValid = polledBossUnit and UnitCanAttack("player", polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 and not UnitIsDead(polledBossUnit)
-		if not bossValid then
+		local isBossValid = polledBossUnit and UnitCanAttack("player", polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 and not UnitIsDead(polledBossUnit)
+		if not isBossValid then
 			if polledBossUnit then
 				polledBossUnits[polledBossUnit] = nil
 			end
@@ -325,7 +377,7 @@ function mod:PollRaidTargets()
 				polledBossUnit = nil
 				polledBossCastBarID = nil
 				polledBossCastStart = nil
-				polledBossCastHandled = nil
+				polledBossCastSpellID = nil
 				polledBossIgnoredCastBarID = nil
 			end
 		end
@@ -337,7 +389,7 @@ function mod:PollRaidTargets()
 					if not polledBossCastStart then
 						polledBossCastStart = now - 0.1
 						polledBossCastBarID = currentCastBarID
-						polledBossCastHandled = handleBossCastStart(now, 0.1, polledBossUnit)
+						polledBossCastSpellID = handleBossCastStart(now, 0.1, polledBossUnit)
 					elseif currentCastBarID ~= polledBossCastBarID then
 						polledBossCastBarID = currentCastBarID
 					end
@@ -347,12 +399,12 @@ function mod:PollRaidTargets()
 				if polledBossCastStart then
 					local castDuration = (now - 0.1) - polledBossCastStart
 					local elapsedFromStart = now - polledBossCastStart
-					local wasHandled = polledBossCastHandled
+					local castSpellID = polledBossCastSpellID
 					polledBossCastStart = nil
 					polledBossCastBarID = nil
-					polledBossCastHandled = nil
-					activeCastBarMsg = nil
-					if not wasHandled and castDuration >= 2.8 and castDuration < 4.2 and UnitSpellTargetName(polledBossUnit) ~= nil then
+					polledBossCastSpellID = nil
+					activeCastBarText = nil
+					if not castSpellID and castDuration >= 2.8 and castDuration < 4.2 and UnitSpellTargetName(polledBossUnit) ~= nil then
 						self:ArcaneOrb(elapsedFromStart, polledBossUnit)
 					end
 				end
@@ -370,32 +422,72 @@ function mod:ArcaneOrb(offset, unit)
 	local now = GetTime()
 	local castStart = now - offset
 	if prevArcaneOrb > 0 and castStart - prevArcaneOrb < 15 then return end
-	local isFirstOrbInCycle = prevArcaneOrb == 0 or castStart - prevArcaneOrb >= 27.0
+	local isFirstOrbInCycle = orbInCycle == 0 or (prevArcaneOrb > 0 and castStart - prevArcaneOrb >= 27.0)
 	prevArcaneOrb = castStart
 
-	local orbRename = self:GetRename(1295752)
-	local msg = CL.count:format(orbRename, arcaneOrbCount)
-	self:StopBar(msg)
-	self:SecretTargetMessage(1295752, "red", unit, msg)
+	local arcaneOrbText = self:GetRename(1295752)
+	local text = CL.count:format(arcaneOrbText, arcaneOrbCount)
+	self:StopBar(text)
+	self:SecretTargetMessage(1295752, "red", unit, text)
 	if offset < 3.0 then
-		self:CastBar(1295752, 3.5 - offset, msg)
-		activeCastBarMsg = msg
+		self:CastBar(1295752, 3.5 - offset, text)
+		activeCastBarText = text
 	end
 	self:PlaySound(1295752, "warning")
 
-	arcaneOrbCount = arcaneOrbCount + 1
-	local nextOrbText = CL.count:format(orbRename, arcaneOrbCount)
-	if isFirstOrbInCycle then
-		self:CDBar(1295752, 20.2 - offset, nextOrbText)
-		runicTempestCount = runicTempestCount + 1
-		local tempestText = CL.count:format(self:GetRename(1296873), runicTempestCount)
-		self:Bar(1296873, 6.1 - offset, tempestText)
+	if isFirstOrbInCycle and orbInCycle > 0 then
 		inexorableAdvanceCount = inexorableAdvanceCount + 1
-		local advanceText = CL.count:format(self:GetRename(1297898), inexorableAdvanceCount)
-		self:Bar(1297898, 27.9 - offset, advanceText)
-	else
-		self:CDBar(1295752, 34.0 - offset, nextOrbText)
-		local advanceText = CL.count:format(self:GetRename(1297898), inexorableAdvanceCount)
-		self:Bar(1297898, 6.1 - offset, advanceText)
+		if hasPendingRunicTempest then
+			runicTempestCount = runicTempestCount + 1
+			hasPendingRunicTempest = false
+		end
 	end
+
+	arcaneOrbCount = arcaneOrbCount + 1
+	local nextArcaneOrbText = CL.count:format(arcaneOrbText, arcaneOrbCount)
+	if isFirstOrbInCycle then
+		orbInCycle = 1
+		hasPendingRunicTempest = true
+		self:CDBar(1295752, 20.2 - offset, nextArcaneOrbText)
+		self:Bar(1296873, {6.0 - offset, runicTempestBarMaxTime}, CL.count:format(self:GetRename(1296873), runicTempestCount))
+		self:CDBar(1297898, {26.6 - offset, inexorableAdvanceBarMaxTime}, CL.count:format(self:GetRename(1297898), inexorableAdvanceCount))
+	else
+		orbInCycle = 2
+		if hasPendingRunicTempest then
+			runicTempestCount = runicTempestCount + 1
+			hasPendingRunicTempest = false
+		end
+		self:CDBar(1295752, 37.4 - offset, nextArcaneOrbText)
+		self:Bar(1297898, {6.0 - offset, inexorableAdvanceBarMaxTime}, CL.count:format(self:GetRename(1297898), inexorableAdvanceCount))
+	end
+end
+
+function mod:InexorableAdvance(offset)
+	offset = offset or 0
+	local now = GetTime()
+	local castStart = now - offset
+	if prevInexorableAdvance > 0 and castStart - prevInexorableAdvance < 30 then return end
+	prevInexorableAdvance = castStart
+	lastPendingAdvanceYellTime = 0
+
+	local hadSecondOrb = orbInCycle >= 2
+	orbInCycle = 0
+	if hasPendingRunicTempest then
+		runicTempestCount = runicTempestCount + 1
+		hasPendingRunicTempest = false
+	end
+
+	local inexorableAdvanceText = self:GetRename(1297898)
+	local text = CL.count:format(inexorableAdvanceText, inexorableAdvanceCount)
+	self:StopBar(text)
+	self:Message(1297898, "orange", text)
+	self:PlaySound(1297898, "long")
+	inexorableAdvanceCount = inexorableAdvanceCount + 1
+
+	local nextArcaneOrbCooldown = 31.4 - offset
+	self:CDBar(1295752, hadSecondOrb and {nextArcaneOrbCooldown, 37.4} or nextArcaneOrbCooldown, CL.count:format(self:GetRename(1295752), arcaneOrbCount))
+	runicTempestBarMaxTime = 38.6
+	self:Bar(1296873, 38.6 - offset, CL.count:format(self:GetRename(1296873), runicTempestCount))
+	inexorableAdvanceBarMaxTime = 55.6
+	self:CDBar(1297898, 55.6 - offset, CL.count:format(inexorableAdvanceText, inexorableAdvanceCount))
 end

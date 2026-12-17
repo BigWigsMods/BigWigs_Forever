@@ -13,11 +13,11 @@ mod:SetAllowWin(true)
 --
 
 local castCollector = {}
-local castHandled = {}
+local castSpellIDs = {}
 local activeCastStart = nil
 local activeCastUnits = {}
-local activeCastHandled = nil
-local activeCastBarMsg = nil
+local activeCastSpellID = nil
+local activeCastBarText = nil
 local pullTime = 0
 local rimeSlamCount = 1
 local snowlderTossCount = 1
@@ -62,7 +62,7 @@ mod:SetAuraData({
 function mod:GetOptions()
 	return {
 		{1302623, "TANK_HEALER"}, -- Rime Slam
-		1302770, -- Snowlder Toss
+		{1302770, "CASTBAR"}, -- Snowlder Toss
 		{1302882, "CASTBAR"}, -- Frigid Squall
 		{1304936, "CASTBAR"}, -- Furious Smash
 	}
@@ -74,11 +74,11 @@ end
 
 function mod:OnEncounterStart()
 	castCollector = {}
-	castHandled = {}
+	castSpellIDs = {}
 	activeCastStart = nil
 	activeCastUnits = {}
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCastSpellID = nil
+	activeCastBarText = nil
 	rimeSlamCount = 1
 	snowlderTossCount = 1
 	frigidSquallCount = 1
@@ -107,27 +107,6 @@ end
 -- Event Handlers
 --
 
-local function clearCastEntry(castBarID)
-	if not castBarID then return end
-	local castStart = castCollector[castBarID]
-	castCollector[castBarID] = nil
-	castHandled[castBarID] = nil
-	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		mod:CancelCallback(1302770)
-		for trackedCastBarID in next, activeCastUnits do
-			castCollector[trackedCastBarID] = nil
-			castHandled[trackedCastBarID] = nil
-		end
-		activeCastStart = nil
-		activeCastUnits = {}
-		activeCastHandled = nil
-		if activeCastBarMsg then
-			mod:StopCastBar(activeCastBarMsg)
-			activeCastBarMsg = nil
-		end
-	end
-end
-
 local function getActiveCastUnit()
 	for trackedCastBarID, unit in next, activeCastUnits do
 		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
@@ -136,7 +115,26 @@ local function getActiveCastUnit()
 		else
 			activeCastUnits[trackedCastBarID] = nil
 			castCollector[trackedCastBarID] = nil
-			castHandled[trackedCastBarID] = nil
+			castSpellIDs[trackedCastBarID] = nil
+		end
+	end
+end
+
+local function clearCastEntry(castBarID)
+	if not castBarID then return end
+	local castStart = castCollector[castBarID]
+	castCollector[castBarID] = nil
+	castSpellIDs[castBarID] = nil
+	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
+		activeCastUnits[castBarID] = nil
+		if getActiveCastUnit() then return end
+		mod:CancelCallback(1302770)
+		activeCastStart = nil
+		activeCastUnits = {}
+		activeCastSpellID = nil
+		if activeCastBarText then
+			mod:StopCastBar(activeCastBarText)
+			activeCastBarText = nil
 		end
 	end
 end
@@ -153,8 +151,6 @@ function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, unit, _, _, _, castBarID)
 	local now = GetTime()
 	if prevFrigidSquall > 0 and now - prevFrigidSquall >= 8.5 and (prevFrigidSquallEnd == 0 or now - prevFrigidSquallEnd > 40) then
 		prevFrigidSquallEnd = now
-		local snowlderText = CL.count:format(self:GetRename(1302770), snowlderTossCount)
-		self:CDBar(1302770, 8.0, snowlderText)
 	end
 end
 
@@ -165,7 +161,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	if not castGUID then
 		if activeCastStart and now - activeCastStart < 2.0 then
 			castCollector[castBarID] = activeCastStart
-			castHandled[castBarID] = activeCastHandled
+			castSpellIDs[castBarID] = activeCastSpellID
 			activeCastUnits[castBarID] = unit
 		end
 		return
@@ -173,66 +169,74 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	if activeCastStart and now - activeCastStart < 0.8 then
 		castCollector[castBarID] = activeCastStart
-		castHandled[castBarID] = activeCastHandled
+		castSpellIDs[castBarID] = activeCastSpellID
 		activeCastUnits[castBarID] = unit
 		return
 	end
 
-	local staleCastBarID = next(activeCastUnits)
-	if staleCastBarID then
-		activeCastBarMsg = nil
-		clearCastEntry(staleCastBarID)
-	end
-
-	castCollector[castBarID] = now
+	self:CancelCallback(1302770)
+	castCollector = { [castBarID] = now }
+	castSpellIDs = {}
 	activeCastStart = now
 	activeCastUnits = { [castBarID] = unit }
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCastSpellID = nil
+	activeCastBarText = nil
 
-	local nearSquallEnd = (prevFrigidSquallEnd > 0 and now - prevFrigidSquallEnd < 0.8) or (prevFrigidSquall > 0 and now - prevFrigidSquall >= 9.0 and now - prevFrigidSquall <= 10.8)
-	if nearSquallEnd and (prevFuriousSmash == 0 or now - prevFuriousSmash > 40) then
-		castHandled[castBarID] = 1304936
-		activeCastHandled = 1304936
+	local isNearFrigidSquallEnd = (prevFrigidSquallEnd > 0 and now - prevFrigidSquallEnd < 0.8) or (prevFrigidSquall > 0 and now - prevFrigidSquall >= 9.0 and now - prevFrigidSquall <= 10.8)
+	if isNearFrigidSquallEnd and (prevFuriousSmash == 0 or now - prevFuriousSmash > 40) then
+		castSpellIDs[castBarID] = 1304936
+		activeCastSpellID = 1304936
 		self:FuriousSmash(0)
-	elseif (prevSnowlderToss == 0 and now - pullTime < 13.0) or (prevSnowlderToss > 0 and now - prevSnowlderToss < 18.0) or (prevFrigidSquall > 0 and now - prevFrigidSquall < 16.5) then
-		castHandled[castBarID] = 1302623
-		activeCastHandled = 1302623
+	elseif (prevSnowlderToss == 0 and now - pullTime < 14.5) or (prevSnowlderToss > 0 and now - prevSnowlderToss < 20.0) or (prevFrigidSquall > 0 and now - prevFrigidSquall < 17.5) then
+		castSpellIDs[castBarID] = 1302623
+		activeCastSpellID = 1302623
 		self:RimeSlam(0, unit)
+	elseif prevRimeSlam > 0 and now - prevRimeSlam < 8.8 then
+		castSpellIDs[castBarID] = 1302770
+		activeCastSpellID = 1302770
+		self:SnowlderToss(0)
 	else
-		self:ScheduleCallback(1302770, 1.25, function() self:CheckSnowlder() end)
+		self:ScheduleCallback(1302770, 1.25, function() self:CheckSnowlderToss() end)
 	end
 end
 
-function mod:CheckSnowlder()
-	if not activeCastStart or activeCastHandled then return end
+function mod:CheckSnowlderToss()
+	if not activeCastStart or activeCastSpellID then return end
 	if not getActiveCastUnit() then
-		if activeCastBarMsg then
-			self:StopCastBar(activeCastBarMsg)
-			activeCastBarMsg = nil
+		if activeCastBarText then
+			self:StopCastBar(activeCastBarText)
+			activeCastBarText = nil
 		end
 		activeCastStart = nil
-		activeCastHandled = nil
+		activeCastSpellID = nil
 		activeCastUnits = {}
 		return
 	end
-	activeCastHandled = 1302770
+	activeCastSpellID = 1302770
 	for trackedCastBarID in next, activeCastUnits do
-		castHandled[trackedCastBarID] = 1302770
+		castSpellIDs[trackedCastBarID] = 1302770
 	end
-	self:SnowlderToss(GetTime() - activeCastStart)
+	local elapsed = GetTime() - activeCastStart
+	self:SnowlderToss(elapsed)
 end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 	local castStart = castCollector[castBarID]
-	local wasHandled = castHandled[castBarID]
+	local castSpellID = castSpellIDs[castBarID]
 	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		activeCastBarMsg = nil
+		self:CancelCallback(1302770)
+		castCollector = {}
+		castSpellIDs = {}
+		activeCastStart = nil
+		activeCastUnits = {}
+		activeCastSpellID = nil
+		activeCastBarText = nil
+	else
+		clearCastEntry(castBarID)
 	end
-	clearCastEntry(castBarID)
 
-	if castStart and not wasHandled then
+	if castStart and not castSpellID then
 		local now = GetTime()
 		local castDuration = now - castStart
 		if castDuration >= 1.25 then
@@ -261,13 +265,11 @@ function mod:RimeSlam(offset, unit)
 	if prevRimeSlam > 0 and now - prevRimeSlam < 6 then return end
 	prevRimeSlam = now - offset
 
-	local rename = self:GetRename(1302623)
-	local msg = CL.count:format(rename, rimeSlamCount)
-	self:StopBar(msg)
-	self:SecretTargetMessage(1302623, "purple", unit, msg)
+	local rimeSlamText = CL.count:format(self:GetRename(1302623), rimeSlamCount)
+	self:StopBar(rimeSlamText)
+	self:SecretTargetMessage(1302623, "purple", unit, rimeSlamText)
 	rimeSlamCount = rimeSlamCount + 1
-	local nextText = CL.count:format(rename, rimeSlamCount)
-	self:CDBar(1302623, 9.0 - offset, nextText)
+	self:CDBar(1302623, 9.0 - offset, CL.count:format(self:GetRename(1302623), rimeSlamCount))
 	self:PlaySound(1302623, "info")
 end
 
@@ -277,13 +279,16 @@ function mod:SnowlderToss(offset)
 	if prevSnowlderToss > 0 and now - prevSnowlderToss < 15 then return end
 	prevSnowlderToss = now - offset
 
-	local rename = self:GetRename(1302770)
-	local msg = CL.count:format(rename, snowlderTossCount)
-	self:StopBar(msg)
-	self:Message(1302770, "orange", msg)
+	local snowlderTossText = CL.count:format(self:GetRename(1302770), snowlderTossCount)
+	self:StopBar(snowlderTossText)
+	self:Message(1302770, "orange", snowlderTossText)
+	local remaining = 1.5 - offset
+	if remaining > 0.3 then
+		self:CastBar(1302770, remaining, snowlderTossText)
+		activeCastBarText = snowlderTossText
+	end
 	snowlderTossCount = snowlderTossCount + 1
-	local nextText = CL.count:format(rename, snowlderTossCount)
-	self:CDBar(1302770, 20.5 - offset, nextText)
+	self:CDBar(1302770, 20.5 - offset, CL.count:format(self:GetRename(1302770), snowlderTossCount))
 	self:PlaySound(1302770, "alert")
 end
 
@@ -293,18 +298,15 @@ function mod:FrigidSquall()
 	self:CDBar(1302623, 11.2, CL.count:format(self:GetRename(1302623), rimeSlamCount))
 	self:CDBar(1302770, 18.0, CL.count:format(self:GetRename(1302770), snowlderTossCount))
 
-	local rename = self:GetRename(1302882)
-	local msg = CL.count:format(rename, frigidSquallCount)
-	self:StopBar(msg)
-	self:Message(1302882, "cyan", msg)
-	self:CastBar(1302882, 10, msg)
+	local frigidSquallText = CL.count:format(self:GetRename(1302882), frigidSquallCount)
+	self:StopBar(frigidSquallText)
+	self:Message(1302882, "cyan", frigidSquallText)
+	self:CastBar(1302882, 10, frigidSquallText)
 
-	local smashText = CL.count:format(self:GetRename(1304936), furiousSmashCount)
-	self:Bar(1304936, 10, smashText)
+	self:Bar(1304936, 10, CL.count:format(self:GetRename(1304936), furiousSmashCount))
 
 	frigidSquallCount = frigidSquallCount + 1
-	local nextText = CL.count:format(rename, frigidSquallCount)
-	self:CDBar(1302882, 50.0, nextText)
+	self:CDBar(1302882, 50.0, CL.count:format(self:GetRename(1302882), frigidSquallCount))
 	self:PlaySound(1302882, "long")
 end
 
@@ -314,14 +316,13 @@ function mod:FuriousSmash(offset)
 	if prevFuriousSmash > 0 and now - prevFuriousSmash < 40 then return end
 	prevFuriousSmash = now - offset
 
-	local rename = self:GetRename(1304936)
-	local msg = CL.count:format(rename, furiousSmashCount)
-	self:StopBar(msg)
-	self:Message(1304936, "red", msg)
+	local furiousSmashText = CL.count:format(self:GetRename(1304936), furiousSmashCount)
+	self:StopBar(furiousSmashText)
+	self:Message(1304936, "red", furiousSmashText)
 	local remaining = 1 - offset
 	if remaining > 0.3 then
-		self:CastBar(1304936, remaining, msg)
-		activeCastBarMsg = msg
+		self:CastBar(1304936, remaining, furiousSmashText)
+		activeCastBarText = furiousSmashText
 	end
 	furiousSmashCount = furiousSmashCount + 1
 	self:PlaySound(1304936, "alarm")

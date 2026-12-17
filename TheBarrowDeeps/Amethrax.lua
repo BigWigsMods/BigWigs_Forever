@@ -16,21 +16,21 @@ mod:SetStage(1)
 local TRANSITION_CALLBACK_ID = 1
 
 local castCollector = {}
-local castHandled = {}
+local castSpellIDs = {}
 local activeCastStart = nil
 local activeCastUnits = {}
-local activeCastHandled = nil
-local activeCastBarMsg = nil
+local activeCastSpellID = nil
+local activeCastBarText = nil
 local stageStartTime = 0
 local pullTime = 0
 local geodePulseCount = 1
 local crystalBreakerCount = 1
-local attunementCount = 1
-local expulsionCount = 1
+local amethystAttunementCount = 1
+local amethystExpulsionCount = 1
 local prevGeodePulse = 0
 local prevCrystalBreaker = 0
-local prevAttunement = 0
-local prevExpulsion = 0
+local prevAmethystAttunement = 0
+local prevAmethystExpulsion = 0
 
 --------------------------------------------------------------------------------
 -- Localization
@@ -82,57 +82,37 @@ end
 
 function mod:OnEncounterStart()
 	castCollector = {}
-	castHandled = {}
+	castSpellIDs = {}
 	activeCastStart = nil
 	activeCastUnits = {}
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCastSpellID = nil
+	activeCastBarText = nil
 	geodePulseCount = 1
 	crystalBreakerCount = 1
-	attunementCount = 1
-	expulsionCount = 1
+	amethystAttunementCount = 1
+	amethystExpulsionCount = 1
 	prevGeodePulse = 0
 	prevCrystalBreaker = 0
-	prevAttunement = 0
-	prevExpulsion = 0
+	prevAmethystAttunement = 0
+	prevAmethystExpulsion = 0
 
 	stageStartTime = GetTime()
 	pullTime = stageStartTime
 	self:SetStage(1)
 
-	self:CDBar(1305867, 5.0, CL.count:format(self:GetRename(1305867), geodePulseCount)) -- Geode Pulse
-	self:CDBar(1304518, 30.0, CL.count:format(self:GetRename(1304518), attunementCount)) -- Amethyst Attunement
+	self:CDBar(1305867, 5.5, CL.count:format(self:GetRename(1305867), geodePulseCount)) -- Geode Pulse
+	self:CDBar(1304518, 30.0, CL.count:format(self:GetRename(1304518), amethystAttunementCount)) -- Amethyst Attunement
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 	self:RegisterEvent("UNIT_SPELLCAST_STOP")
 	self:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
+	self:RegisterEvent("UNIT_TARGET")
 end
 
 --------------------------------------------------------------------------------
 -- Event Handlers
 --
-
-local function clearCastEntry(castBarID)
-	if not castBarID then return end
-	local castStart = castCollector[castBarID]
-	castCollector[castBarID] = nil
-	castHandled[castBarID] = nil
-	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		mod:CancelCallback(TRANSITION_CALLBACK_ID)
-		for trackedCastBarID in next, activeCastUnits do
-			castCollector[trackedCastBarID] = nil
-			castHandled[trackedCastBarID] = nil
-		end
-		activeCastStart = nil
-		activeCastUnits = {}
-		activeCastHandled = nil
-		if activeCastBarMsg then
-			mod:StopCastBar(activeCastBarMsg)
-			activeCastBarMsg = nil
-		end
-	end
-end
 
 local function getActiveCastUnit()
 	for trackedCastBarID, unit in next, activeCastUnits do
@@ -142,7 +122,26 @@ local function getActiveCastUnit()
 		else
 			activeCastUnits[trackedCastBarID] = nil
 			castCollector[trackedCastBarID] = nil
-			castHandled[trackedCastBarID] = nil
+			castSpellIDs[trackedCastBarID] = nil
+		end
+	end
+end
+
+local function clearCastEntry(castBarID)
+	if not castBarID then return end
+	local castStart = castCollector[castBarID]
+	castCollector[castBarID] = nil
+	castSpellIDs[castBarID] = nil
+	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
+		activeCastUnits[castBarID] = nil
+		if getActiveCastUnit() then return end
+		mod:CancelCallback(TRANSITION_CALLBACK_ID)
+		activeCastStart = nil
+		activeCastUnits = {}
+		activeCastSpellID = nil
+		if activeCastBarText then
+			mod:StopCastBar(activeCastBarText)
+			activeCastBarText = nil
 		end
 	end
 end
@@ -154,7 +153,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	if not castGUID then
 		if activeCastStart and now - activeCastStart < 3.5 then
 			castCollector[castBarID] = activeCastStart
-			castHandled[castBarID] = activeCastHandled
+			castSpellIDs[castBarID] = activeCastSpellID
 			activeCastUnits[castBarID] = unit
 		end
 		return
@@ -162,35 +161,39 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	if activeCastStart and now - activeCastStart < 0.8 then
 		castCollector[castBarID] = activeCastStart
-		castHandled[castBarID] = activeCastHandled
+		castSpellIDs[castBarID] = activeCastSpellID
 		activeCastUnits[castBarID] = unit
 		return
 	end
 
-	local staleCastBarID = next(activeCastUnits)
-	if staleCastBarID then
-		activeCastBarMsg = nil
-		clearCastEntry(staleCastBarID)
-	end
-
-	castCollector[castBarID] = now
+	self:CancelCallback(TRANSITION_CALLBACK_ID)
+	castCollector = { [castBarID] = now }
+	castSpellIDs = {}
 	activeCastStart = now
 	activeCastUnits = { [castBarID] = unit }
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCastSpellID = nil
+	activeCastBarText = nil
 
 	if self:GetStage() == 1 then
-		if now - stageStartTime < 26.5 then
-			castHandled[castBarID] = 1305867
-			activeCastHandled = 1305867
+		if prevGeodePulse > 0 and now - prevGeodePulse < 11.5 and now - stageStartTime >= 25.0 then
+			castSpellIDs[castBarID] = 1304518
+			activeCastSpellID = 1304518
+			self:AmethystAttunement(0)
+		elseif (prevAmethystExpulsion == 0 and now - pullTime < 29.8) or (prevAmethystExpulsion > 0 and now - stageStartTime < 27.0) then
+			castSpellIDs[castBarID] = 1305867
+			activeCastSpellID = 1305867
 			self:GeodePulse(0)
 		else
-			self:ScheduleCallback(TRANSITION_CALLBACK_ID, 2.2, function() self:CheckStageTransition() end)
+			self:ScheduleCallback(TRANSITION_CALLBACK_ID, 2.4, function() self:CheckStageTransition() end)
 		end
 	else
-		if now - stageStartTime < 25.5 or (prevExpulsion == 0 and now - pullTime < 59.8) or (prevExpulsion > 0 and now - prevExpulsion < 59.8) then
-			castHandled[castBarID] = 1322304
-			activeCastHandled = 1322304
+		if prevCrystalBreaker > 0 and now - prevCrystalBreaker < 8.8 and now - stageStartTime >= 25.0 then
+			castSpellIDs[castBarID] = 1305127
+			activeCastSpellID = 1305127
+			self:AmethystExpulsion(0)
+		elseif now - stageStartTime < 27.0 or (prevAmethystExpulsion == 0 and now - pullTime < 59.8) or (prevAmethystExpulsion > 0 and now - prevAmethystExpulsion < 59.8) then
+			castSpellIDs[castBarID] = 1322304
+			activeCastSpellID = 1322304
 			self:CrystalBreaker(0)
 		else
 			self:ScheduleCallback(TRANSITION_CALLBACK_ID, 1.35, function() self:CheckStageTransition() end)
@@ -198,29 +201,54 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	end
 end
 
+function mod:UNIT_TARGET(_, unit)
+	if not activeCastStart or activeCastSpellID then return end
+	if self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) or UnitIsDead(unit) then return end
+	if UnitExists(unit .. "target") then return end
+	local elapsed = GetTime() - activeCastStart
+	if elapsed < 0.30 or elapsed > 2.4 then return end
+	local currentCastBarID = select(10, UnitCastingInfo(unit))
+	if not currentCastBarID or not activeCastUnits[currentCastBarID] then return end
+
+	self:CancelCallback(TRANSITION_CALLBACK_ID)
+	if self:GetStage() == 1 then
+		activeCastSpellID = 1304518
+		for trackedCastBarID in next, activeCastUnits do
+			castSpellIDs[trackedCastBarID] = 1304518
+		end
+		self:AmethystAttunement(elapsed)
+	else
+		activeCastSpellID = 1305127
+		for trackedCastBarID in next, activeCastUnits do
+			castSpellIDs[trackedCastBarID] = 1305127
+		end
+		self:AmethystExpulsion(elapsed)
+	end
+end
+
 function mod:CheckStageTransition()
-	if not activeCastStart or activeCastHandled then return end
+	if not activeCastStart or activeCastSpellID then return end
 	if not getActiveCastUnit() then
-		if activeCastBarMsg then
-			self:StopCastBar(activeCastBarMsg)
-			activeCastBarMsg = nil
+		if activeCastBarText then
+			self:StopCastBar(activeCastBarText)
+			activeCastBarText = nil
 		end
 		activeCastStart = nil
-		activeCastHandled = nil
+		activeCastSpellID = nil
 		activeCastUnits = {}
 		return
 	end
 	local elapsed = GetTime() - activeCastStart
 	if self:GetStage() == 1 then
-		activeCastHandled = 1304518
+		activeCastSpellID = 1304518
 		for trackedCastBarID in next, activeCastUnits do
-			castHandled[trackedCastBarID] = 1304518
+			castSpellIDs[trackedCastBarID] = 1304518
 		end
 		self:AmethystAttunement(elapsed)
 	else
-		activeCastHandled = 1305127
+		activeCastSpellID = 1305127
 		for trackedCastBarID in next, activeCastUnits do
-			castHandled[trackedCastBarID] = 1305127
+			castSpellIDs[trackedCastBarID] = 1305127
 		end
 		self:AmethystExpulsion(elapsed)
 	end
@@ -229,13 +257,20 @@ end
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 	local castStart = castCollector[castBarID]
-	local wasHandled = castHandled[castBarID]
+	local castSpellID = castSpellIDs[castBarID]
 	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		activeCastBarMsg = nil
+		self:CancelCallback(TRANSITION_CALLBACK_ID)
+		castCollector = {}
+		castSpellIDs = {}
+		activeCastStart = nil
+		activeCastUnits = {}
+		activeCastSpellID = nil
+		activeCastBarText = nil
+	else
+		clearCastEntry(castBarID)
 	end
-	clearCastEntry(castBarID)
 
-	if castStart and not wasHandled then
+	if castStart and not castSpellID then
 		local now = GetTime()
 		local castDuration = now - castStart
 		if castDuration >= 2.2 then
@@ -278,47 +313,42 @@ function mod:GeodePulse(offset)
 	if prevGeodePulse > 0 and now - prevGeodePulse < 8 then return end
 	prevGeodePulse = now - offset
 
-	local rename = self:GetRename(1305867)
-	local msg = CL.count:format(rename, geodePulseCount)
-	self:StopBar(msg)
-	self:Message(1305867, "orange", msg)
+	local geodePulseText = CL.count:format(self:GetRename(1305867), geodePulseCount)
+	self:StopBar(geodePulseText)
+	self:Message(1305867, "orange", geodePulseText)
 	local remaining = 1.9 - offset
 	if remaining > 0.3 then
-		self:CastBar(1305867, remaining, msg)
-		activeCastBarMsg = msg
+		self:CastBar(1305867, remaining, geodePulseText)
+		activeCastBarText = geodePulseText
 	end
 	geodePulseCount = geodePulseCount + 1
-	local nextText = CL.count:format(rename, geodePulseCount)
-	self:CDBar(1305867, {11.9 - offset, nil, 10}, nextText)
+	self:CDBar(1305867, {12.1 - offset, nil, 10}, CL.count:format(self:GetRename(1305867), geodePulseCount))
 	self:PlaySound(1305867, "alert")
 end
 
 function mod:AmethystAttunement(offset)
 	offset = offset or 0
 	local now = GetTime()
-	if prevAttunement > 0 and now - prevAttunement < 40 then return end
-	prevAttunement = now - offset
-	stageStartTime = prevAttunement
+	if prevAmethystAttunement > 0 and now - prevAmethystAttunement < 40 then return end
+	prevAmethystAttunement = now - offset
+	stageStartTime = prevAmethystAttunement
 	self:SetStage(2)
 
 	self:StopBar(CL.count:format(self:GetRename(1305867), geodePulseCount))
 
-	local rename = self:GetRename(1304518)
-	local msg = CL.count:format(rename, attunementCount)
-	self:StopBar(msg)
-	self:Message(1304518, "cyan", msg)
+	local amethystAttunementText = CL.count:format(self:GetRename(1304518), amethystAttunementCount)
+	self:StopBar(amethystAttunementText)
+	self:Message(1304518, "cyan", amethystAttunementText)
 	local remaining = 3 - offset
 	if remaining > 0.3 then
-		self:CastBar(1304518, remaining, msg)
-		activeCastBarMsg = msg
+		self:CastBar(1304518, remaining, amethystAttunementText)
+		activeCastBarText = amethystAttunementText
 	end
-	attunementCount = attunementCount + 1
+	amethystAttunementCount = amethystAttunementCount + 1
 
-	local nextBreakerText = CL.count:format(self:GetRename(1322304), crystalBreakerCount)
-	self:CDBar(1322304, {8.8 - offset, nil, 10}, nextBreakerText)
-	local nextExpulsionText = CL.count:format(self:GetRename(1305127), expulsionCount)
-	local nextExpulsion = prevExpulsion > 0 and math.max(26.7 - offset, (prevExpulsion + 60.0) - now) or math.max(26.7 - offset, (pullTime + 60.2) - now)
-	self:CDBar(1305127, nextExpulsion, nextExpulsionText)
+	self:CDBar(1322304, {8.8 - offset, nil, 10}, CL.count:format(self:GetRename(1322304), crystalBreakerCount))
+	local amethystExpulsionCooldown = prevAmethystExpulsion > 0 and math.max(26.7 - offset, (prevAmethystExpulsion + 60.2) - now) or math.max(26.7 - offset, (pullTime + 60.2) - now)
+	self:CDBar(1305127, amethystExpulsionCooldown, CL.count:format(self:GetRename(1305127), amethystExpulsionCount))
 	self:PlaySound(1304518, "long")
 end
 
@@ -328,46 +358,41 @@ function mod:CrystalBreaker(offset)
 	if prevCrystalBreaker > 0 and now - prevCrystalBreaker < 6 then return end
 	prevCrystalBreaker = now - offset
 
-	local rename = self:GetRename(1322304)
-	local msg = CL.count:format(rename, crystalBreakerCount)
-	self:StopBar(msg)
-	self:Message(1322304, "purple", msg)
+	local crystalBreakerText = CL.count:format(self:GetRename(1322304), crystalBreakerCount)
+	self:StopBar(crystalBreakerText)
+	self:Message(1322304, "purple", crystalBreakerText)
 	local remaining = 1 - offset
 	if remaining > 0.3 then
-		self:CastBar(1322304, remaining, msg)
-		activeCastBarMsg = msg
+		self:CastBar(1322304, remaining, crystalBreakerText)
+		activeCastBarText = crystalBreakerText
 	end
 	crystalBreakerCount = crystalBreakerCount + 1
-	local nextText = CL.count:format(rename, crystalBreakerCount)
-	self:CDBar(1322304, {9.0 - offset, nil, 10}, nextText)
+	self:CDBar(1322304, {9.2 - offset, nil, 10}, CL.count:format(self:GetRename(1322304), crystalBreakerCount))
 	self:PlaySound(1322304, "warning")
 end
 
 function mod:AmethystExpulsion(offset)
 	offset = offset or 0
 	local now = GetTime()
-	if prevExpulsion > 0 and now - prevExpulsion < 40 then return end
-	prevExpulsion = now - offset
-	stageStartTime = prevExpulsion
+	if prevAmethystExpulsion > 0 and now - prevAmethystExpulsion < 40 then return end
+	prevAmethystExpulsion = now - offset
+	stageStartTime = prevAmethystExpulsion
 	self:SetStage(1)
 
 	self:StopBar(CL.count:format(self:GetRename(1322304), crystalBreakerCount))
 
-	local rename = self:GetRename(1305127)
-	local msg = CL.count:format(rename, expulsionCount)
-	self:StopBar(msg)
-	self:Message(1305127, "cyan", msg)
+	local amethystExpulsionText = CL.count:format(self:GetRename(1305127), amethystExpulsionCount)
+	self:StopBar(amethystExpulsionText)
+	self:Message(1305127, "cyan", amethystExpulsionText)
 	local remaining = 3 - offset
 	if remaining > 0.3 then
-		self:CastBar(1305127, remaining, msg)
-		activeCastBarMsg = msg
+		self:CastBar(1305127, remaining, amethystExpulsionText)
+		activeCastBarText = amethystExpulsionText
 	end
-	expulsionCount = expulsionCount + 1
+	amethystExpulsionCount = amethystExpulsionCount + 1
 
-	local nextGeodeText = CL.count:format(self:GetRename(1305867), geodePulseCount)
-	self:CDBar(1305867, {8.6 - offset, nil, 10}, nextGeodeText)
-	local nextAttunementText = CL.count:format(self:GetRename(1304518), attunementCount)
-	local nextAttunement = prevAttunement > 0 and math.max(28.7 - offset, (prevAttunement + 60.0) - now) or (30.3 - offset)
-	self:CDBar(1304518, nextAttunement, nextAttunementText)
+	self:CDBar(1305867, {8.6 - offset, nil, 10}, CL.count:format(self:GetRename(1305867), geodePulseCount))
+	local amethystAttunementCooldown = prevAmethystAttunement > 0 and math.max(29.9 - offset, (prevAmethystAttunement + 60.2) - now) or (30.3 - offset)
+	self:CDBar(1304518, amethystAttunementCooldown, CL.count:format(self:GetRename(1304518), amethystAttunementCount))
 	self:PlaySound(1305127, "long")
 end

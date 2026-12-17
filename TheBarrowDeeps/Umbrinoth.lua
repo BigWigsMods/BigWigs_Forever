@@ -12,7 +12,7 @@ mod:SetAllowWin(true)
 -- Locals
 --
 
-local NETHER_TEAR_CHECK_CALLBACK_ID = 1
+local UNTARGETED_CAST_CHECK_CALLBACK_ID = 1
 local RAID_TARGET_POLL_CALLBACK_ID = 2
 local RAID_UNIT_TO_TARGET = {}
 for i = 1, 40 do
@@ -20,17 +20,20 @@ for i = 1, 40 do
 end
 
 local castCollector = {}
-local castHandled = {}
+local castSpellIDs = {}
 local activeCastStart = nil
 local activeCastUnits = {}
-local activeCastHandled = nil
-local activeCastBarMsg = nil
+local activeCastSpellID = nil
+local activeCastBarText = nil
+local activeChannelStart = nil
+local activeChannelUnits = {}
 local polledBossUnits = {}
 local polledBossUnit = nil
 local polledBossCastBarID = nil
 local polledBossCastStart = nil
-local polledBossCastHandled = nil
+local polledBossCastSpellID = nil
 local polledBossIgnoredCastBarID = nil
+local polledBossIgnoredChannelBarID = nil
 local infernalSlashCount = 1
 local marksOfTheLegionCount = 1
 local rainOfChaosCount = 1
@@ -38,6 +41,7 @@ local netherTearCount = 1
 local prevInfernalSlash = 0
 local prevRainOfChaos = 0
 local prevNetherTear = 0
+local prevCaveIn = 0
 local nextInfernalSlashTime = 0
 local nextRainOfChaosTime = 0
 local prevMarksOfTheLegionTime = 0
@@ -61,6 +65,7 @@ mod:SetRenames({
 	[1296016] = {CL.marks}, -- Marks of the Legion (Marks)
 	[1295719] = {1295719}, -- Rain of Chaos
 	[1295984] = {CL.portal}, -- Nether Tear (Portal)
+	[1295983] = {1295983}, -- Cave In
 })
 
 --------------------------------------------------------------------------------
@@ -73,6 +78,7 @@ mod:SetAuraData({
 	{1295767, soundOnApplied = "warning", dispel = "magic"}, -- Mark of Chaos
 	{1295809, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Mark of Chaos
 	{1295722, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Rain of Chaos
+	{1295983, soundOnApplied = "warning", mechanic = "stunned"}, -- Cave In
 })
 
 function mod:GetOptions()
@@ -81,6 +87,7 @@ function mod:GetOptions()
 		1296016, -- Marks of the Legion
 		{1295719, "CASTBAR"}, -- Rain of Chaos
 		{1295984, "CASTBAR"}, -- Nether Tear
+		{1295983, "CASTBAR"}, -- Cave In
 	}
 end
 
@@ -92,8 +99,8 @@ local function pollRaidTargetsCallback()
 	mod:PollRaidTargets()
 end
 
-local function checkNetherTearCallback()
-	mod:CheckNetherTear()
+local function checkUntargetedCastCallback()
+	mod:CheckUntargetedCast()
 end
 
 local function scanRaidTargets()
@@ -114,17 +121,20 @@ end
 
 function mod:OnEncounterStart()
 	castCollector = {}
-	castHandled = {}
+	castSpellIDs = {}
 	activeCastStart = nil
 	activeCastUnits = {}
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCastSpellID = nil
+	activeCastBarText = nil
+	activeChannelStart = nil
+	activeChannelUnits = {}
 	polledBossUnits = {}
 	polledBossUnit = nil
 	polledBossCastBarID = nil
 	polledBossCastStart = nil
-	polledBossCastHandled = nil
+	polledBossCastSpellID = nil
 	polledBossIgnoredCastBarID = nil
+	polledBossIgnoredChannelBarID = nil
 	infernalSlashCount = 1
 	marksOfTheLegionCount = 1
 	rainOfChaosCount = 1
@@ -132,22 +142,20 @@ function mod:OnEncounterStart()
 	prevInfernalSlash = 0
 	prevRainOfChaos = 0
 	prevNetherTear = 0
+	prevCaveIn = 0
 	prevMarksOfTheLegionTime = 0
 
 	local now = GetTime()
 	nextInfernalSlashTime = now + 10.0
 	nextMarksOfTheLegionTime = now + 15.6
-	nextRainOfChaosTime = now + 30.2
+	nextRainOfChaosTime = now + 30.1
 
-	local slashText = CL.count:format(self:GetRename(1295903), infernalSlashCount)
-	self:CDBar(1295903, 10.0, slashText) -- Infernal Slash
+	self:CDBar(1295903, 10.0, CL.count:format(self:GetRename(1295903), infernalSlashCount)) -- Infernal Slash
 
-	local marksText = CL.count:format(self:GetRename(1296016), marksOfTheLegionCount)
-	self:Bar(1296016, 15.6, marksText) -- Marks of the Legion
+	self:Bar(1296016, 15.6, CL.count:format(self:GetRename(1296016), marksOfTheLegionCount)) -- Marks of the Legion
 	self:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime, function() self:MarksOfTheLegionTimer() end)
 
-	local rainText = CL.count:format(self:GetRename(1295719), rainOfChaosCount)
-	self:CDBar(1295719, 30.2, rainText) -- Rain of Chaos
+	self:CDBar(1295719, 30.1, CL.count:format(self:GetRename(1295719), rainOfChaosCount)) -- Rain of Chaos
 
 	scanRaidTargets()
 
@@ -155,6 +163,8 @@ function mod:OnEncounterStart()
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 	self:RegisterEvent("UNIT_SPELLCAST_STOP")
 	self:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
+	self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START")
+	self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
 	self:RegisterEvent("UNIT_TARGET")
 end
 
@@ -170,44 +180,64 @@ local function getActiveCastUnit()
 		end
 		activeCastUnits[trackedCastBarID] = nil
 		castCollector[trackedCastBarID] = nil
-		castHandled[trackedCastBarID] = nil
+		castSpellIDs[trackedCastBarID] = nil
 	end
 	activeCastStart = nil
 	activeCastUnits = {}
-	activeCastHandled = nil
+	activeCastSpellID = nil
+	return nil
+end
+
+local function getActiveChannelUnit()
+	for trackedCastBarID, unit in next, activeChannelUnits do
+		local _, _, _, _, _, _, _, _, _, _, currentChannelBarID = UnitChannelInfo(unit)
+		if currentChannelBarID == trackedCastBarID then
+			return unit
+		end
+		activeChannelUnits[trackedCastBarID] = nil
+	end
+	activeChannelStart = nil
+	activeChannelUnits = {}
 	return nil
 end
 
 local function clearCastEntry(castBarID)
 	if not castBarID then return end
 	local castStart = castCollector[castBarID]
-	local wasHandled = castHandled[castBarID] or activeCastHandled
+	local castSpellID = castSpellIDs[castBarID] or activeCastSpellID
 	castCollector[castBarID] = nil
-	castHandled[castBarID] = nil
+	castSpellIDs[castBarID] = nil
 	activeCastUnits[castBarID] = nil
 	if castStart and activeCastStart == castStart then
 		if getActiveCastUnit() then
 			return
 		end
-		mod:CancelCallback(NETHER_TEAR_CHECK_CALLBACK_ID)
-		if activeCastBarMsg then
-			mod:StopCastBar(activeCastBarMsg)
-			activeCastBarMsg = nil
+		mod:CancelCallback(UNTARGETED_CAST_CHECK_CALLBACK_ID)
+		if activeCastBarText then
+			mod:StopCastBar(activeCastBarText)
+			activeCastBarText = nil
 		end
-		if wasHandled == 1295903 then
+		if castSpellID == 1295903 then
 			prevInfernalSlash = 0
 		end
 		castCollector = {}
-		castHandled = {}
+		castSpellIDs = {}
 	end
 end
 
 local function extendInfernalSlashBar(minRemaining, now)
 	if minRemaining > 0 and nextInfernalSlashTime - now < minRemaining then
 		nextInfernalSlashTime = now + minRemaining
-		local slashText = CL.count:format(mod:GetRename(1295903), infernalSlashCount)
 		local maxTime = infernalSlashCount == 1 and 10.0 or 16.9
-		mod:CDBar(1295903, {minRemaining, maxTime}, slashText)
+		mod:CDBar(1295903, {minRemaining, maxTime}, CL.count:format(mod:GetRename(1295903), infernalSlashCount))
+	end
+end
+
+local function extendRainOfChaosBar(minRemaining, now)
+	if minRemaining > 0 and nextRainOfChaosTime - now < minRemaining then
+		nextRainOfChaosTime = now + minRemaining
+		local maxTime = rainOfChaosCount == 1 and 30.1 or 30.7
+		mod:CDBar(1295719, {minRemaining, maxTime}, CL.count:format(mod:GetRename(1295719), rainOfChaosCount))
 	end
 end
 
@@ -217,28 +247,34 @@ local function extendMarksOfTheLegionBar(castStart, lockEnd, now)
 			nextMarksOfTheLegionTime = lockEnd
 			local remaining = nextMarksOfTheLegionTime - now
 			if remaining > 0 then
-				local marksMsg = CL.count:format(mod:GetRename(1296016), marksOfTheLegionCount)
 				local maxTime = marksOfTheLegionCount == 1 and 15.6 or 40.1
-				mod:Bar(1296016, {remaining, maxTime}, marksMsg)
+				mod:Bar(1296016, {remaining, maxTime}, CL.count:format(mod:GetRename(1296016), marksOfTheLegionCount))
 				mod:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime, function() mod:MarksOfTheLegionTimer() end)
 			end
-		elseif prevMarksOfTheLegionTime > 0 and prevMarksOfTheLegionTime >= castStart - 0.5 and prevMarksOfTheLegionTime < lockEnd then
+		elseif prevMarksOfTheLegionTime > 0 and prevMarksOfTheLegionTime >= castStart and prevMarksOfTheLegionTime < lockEnd then
 			prevMarksOfTheLegionTime = lockEnd
 			nextMarksOfTheLegionTime = prevMarksOfTheLegionTime + 40.1
 			local remaining = nextMarksOfTheLegionTime - now
 			if remaining > 0 then
-				local marksMsg = CL.count:format(mod:GetRename(1296016), marksOfTheLegionCount)
-				mod:Bar(1296016, {remaining, 40.1}, marksMsg)
+				mod:Bar(1296016, {remaining, 40.1}, CL.count:format(mod:GetRename(1296016), marksOfTheLegionCount))
 				mod:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime, function() mod:MarksOfTheLegionTimer() end)
 			end
 		end
 	end
 end
 
-local function handleBossCastStart(offset, unit)
+local function handleBossCastStart(now, offset, unit)
 	if UnitSpellTargetName(unit) ~= nil then
 		mod:InfernalSlash(offset, unit)
 		return 1295903
+	elseif now < nextRainOfChaosTime - 2.0 then
+		if netherTearCount <= 3 then
+			mod:NetherTear(offset)
+			return 1295984
+		else
+			mod:CaveIn(offset)
+			return 1295983
+		end
 	end
 	return nil
 end
@@ -248,21 +284,21 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	local now = GetTime()
 	if not castGUID then
-		if activeCastStart and now - activeCastStart < 4.0 then
+		if activeCastStart and now - activeCastStart < 4.5 then
 			castCollector[castBarID] = activeCastStart
-			castHandled[castBarID] = activeCastHandled
+			castSpellIDs[castBarID] = activeCastSpellID
 			activeCastUnits[castBarID] = unit
-		elseif polledBossCastStart and now - polledBossCastStart < 4.0 then
+		elseif polledBossCastStart and now - polledBossCastStart < 4.5 then
 			activeCastStart = polledBossCastStart
 			activeCastUnits = { [castBarID] = unit }
-			activeCastHandled = polledBossCastHandled
+			activeCastSpellID = polledBossCastSpellID
 			castCollector = { [castBarID] = polledBossCastStart }
-			castHandled = { [castBarID] = polledBossCastHandled }
+			castSpellIDs = { [castBarID] = polledBossCastSpellID }
 			polledBossCastStart = nil
-			polledBossCastHandled = nil
-			if not activeCastHandled then
+			polledBossCastSpellID = nil
+			if not activeCastSpellID then
 				local remaining = 0.75 - (now - activeCastStart)
-				self:ScheduleCallback(NETHER_TEAR_CHECK_CALLBACK_ID, remaining > 0.05 and remaining or 0.05, checkNetherTearCallback)
+				self:ScheduleCallback(UNTARGETED_CAST_CHECK_CALLBACK_ID, remaining > 0.05 and remaining or 0.05, checkUntargetedCastCallback)
 			end
 		end
 		return
@@ -270,77 +306,86 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	if activeCastStart and now - activeCastStart < 0.8 then
 		castCollector[castBarID] = activeCastStart
-		castHandled[castBarID] = activeCastHandled
+		castSpellIDs[castBarID] = activeCastSpellID
 		activeCastUnits[castBarID] = unit
 		return
 	end
 
-	if polledBossCastStart and now - polledBossCastStart < 0.8 and polledBossCastHandled then
+	if polledBossCastStart and now - polledBossCastStart < 0.8 and polledBossCastSpellID then
 		activeCastStart = polledBossCastStart
 		activeCastUnits = { [castBarID] = unit }
-		activeCastHandled = polledBossCastHandled
+		activeCastSpellID = polledBossCastSpellID
 		castCollector = { [castBarID] = polledBossCastStart }
-		castHandled = { [castBarID] = polledBossCastHandled }
+		castSpellIDs = { [castBarID] = polledBossCastSpellID }
 		polledBossCastStart = nil
-		polledBossCastHandled = nil
+		polledBossCastSpellID = nil
 		return
 	end
 	polledBossCastStart = nil
-	polledBossCastHandled = nil
+	polledBossCastSpellID = nil
 
-	self:CancelCallback(NETHER_TEAR_CHECK_CALLBACK_ID)
+	self:CancelCallback(UNTARGETED_CAST_CHECK_CALLBACK_ID)
 	activeCastStart = now
 	activeCastUnits = { [castBarID] = unit }
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCastSpellID = nil
+	activeCastBarText = nil
 	castCollector = { [castBarID] = now }
-	castHandled = {}
+	castSpellIDs = {}
 
-	local handled = handleBossCastStart(0, unit)
-	if handled then
-		activeCastHandled = handled
-		castHandled[castBarID] = handled
+	local castSpellID = handleBossCastStart(now, 0, unit)
+	if castSpellID then
+		activeCastSpellID = castSpellID
+		castSpellIDs[castBarID] = castSpellID
 	else
-		self:ScheduleCallback(NETHER_TEAR_CHECK_CALLBACK_ID, 0.75, checkNetherTearCallback)
+		self:ScheduleCallback(UNTARGETED_CAST_CHECK_CALLBACK_ID, 0.75, checkUntargetedCastCallback)
 	end
 end
 
-function mod:CheckNetherTear()
-	if not activeCastStart or activeCastHandled then return end
+function mod:CheckUntargetedCast()
+	if not activeCastStart or activeCastSpellID then return end
 	if not getActiveCastUnit() then
-		if activeCastBarMsg then
-			self:StopCastBar(activeCastBarMsg)
-			activeCastBarMsg = nil
+		if activeCastBarText then
+			self:StopCastBar(activeCastBarText)
+			activeCastBarText = nil
 		end
 		castCollector = {}
-		castHandled = {}
+		castSpellIDs = {}
 		return
 	end
-	activeCastHandled = 1295984
+	local castSpellID = netherTearCount <= 3 and 1295984 or 1295983
+	activeCastSpellID = castSpellID
 	for trackedCastBarID in next, activeCastUnits do
-		castHandled[trackedCastBarID] = 1295984
+		castSpellIDs[trackedCastBarID] = castSpellID
 	end
 	local elapsed = GetTime() - activeCastStart
-	self:NetherTear(elapsed)
+	if castSpellID == 1295984 then
+		self:NetherTear(elapsed)
+	else
+		self:CaveIn(elapsed)
+	end
 end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 	local castStart = castCollector[castBarID]
 	if not castStart then return end
-	local handled = castHandled[castBarID] or activeCastHandled
-	self:CancelCallback(NETHER_TEAR_CHECK_CALLBACK_ID)
+	local castSpellID = castSpellIDs[castBarID] or activeCastSpellID
+	self:CancelCallback(UNTARGETED_CAST_CHECK_CALLBACK_ID)
 	activeCastStart = nil
 	activeCastUnits = {}
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCastSpellID = nil
+	activeCastBarText = nil
 	castCollector = {}
-	castHandled = {}
+	castSpellIDs = {}
 
-	if not handled then
+	if not castSpellID then
 		local castDuration = GetTime() - castStart
 		if castDuration >= 1.5 then
-			self:NetherTear(castDuration)
+			if netherTearCount <= 3 then
+				self:NetherTear(castDuration)
+			else
+				self:CaveIn(castDuration)
+			end
 		else
 			self:RainOfChaos(castDuration)
 		end
@@ -353,6 +398,37 @@ end
 
 function mod:UNIT_SPELLCAST_INTERRUPTED(_, _, _, _, _, castBarID)
 	clearCastEntry(castBarID)
+end
+
+function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit, _, _, castBarID)
+	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
+	activeChannelUnits[castBarID] = unit
+	if not activeChannelStart then
+		local now = GetTime()
+		local offset = 0.5
+		if activeCastStart and not activeCastSpellID and now - activeCastStart < 1.5 then
+			offset = now - activeCastStart
+		elseif polledBossCastStart and not polledBossCastSpellID and now - polledBossCastStart < 1.5 then
+			offset = now - polledBossCastStart
+		end
+		self:CancelCallback(UNTARGETED_CAST_CHECK_CALLBACK_ID)
+		activeCastStart = nil
+		activeCastUnits = {}
+		activeCastSpellID = nil
+		activeCastBarText = nil
+		castCollector = {}
+		castSpellIDs = {}
+		polledBossCastStart = nil
+		polledBossCastSpellID = nil
+		activeChannelStart = now - offset
+		self:RainOfChaos(offset)
+	end
+end
+
+function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, _, _, _, _, castBarID)
+	if not castBarID or not activeChannelUnits[castBarID] then return end
+	activeChannelUnits[castBarID] = nil
+	getActiveChannelUnit()
 end
 
 function mod:UNIT_TARGET(_, unit)
@@ -371,17 +447,19 @@ end
 
 function mod:PollRaidTargets()
 	local now = GetTime()
-	if activeCastStart and getActiveCastUnit() then
+	if (activeCastStart and getActiveCastUnit()) or (activeChannelStart and getActiveChannelUnit()) then
 		polledBossCastStart = nil
-		polledBossCastHandled = nil
+		polledBossCastSpellID = nil
 		if polledBossUnit and UnitCanAttack("player", polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 and not UnitIsDead(polledBossUnit) then
-			local _, _, _, _, _, _, _, _, _, nativeCastBarID = UnitCastingInfo(polledBossUnit)
-			polledBossCastBarID = nativeCastBarID
-			polledBossIgnoredCastBarID = nativeCastBarID
+			local _, _, _, _, _, _, _, _, _, directCastBarID = UnitCastingInfo(polledBossUnit)
+			polledBossCastBarID = directCastBarID
+			polledBossIgnoredCastBarID = directCastBarID
+			local _, _, _, _, _, _, _, _, _, _, directChannelBarID = UnitChannelInfo(polledBossUnit)
+			polledBossIgnoredChannelBarID = directChannelBarID
 		end
 	else
-		local bossValid = polledBossUnit and UnitCanAttack("player", polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 and not UnitIsDead(polledBossUnit)
-		if not bossValid then
+		local isBossValid = polledBossUnit and UnitCanAttack("player", polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 and not UnitIsDead(polledBossUnit)
+		if not isBossValid then
 			if polledBossUnit then
 				polledBossUnits[polledBossUnit] = nil
 			end
@@ -395,6 +473,7 @@ function mod:PollRaidTargets()
 			end
 			if newBossUnit then
 				local _, _, _, _, _, _, _, _, _, newCastBarID = UnitCastingInfo(newBossUnit)
+				local _, _, _, _, _, _, _, _, _, _, newChannelBarID = UnitChannelInfo(newBossUnit)
 				polledBossUnit = newBossUnit
 				if polledBossCastStart then
 					if newCastBarID then
@@ -404,30 +483,54 @@ function mod:PollRaidTargets()
 					polledBossCastBarID = newCastBarID
 					polledBossIgnoredCastBarID = newCastBarID
 				end
+				polledBossIgnoredChannelBarID = newChannelBarID
 			else
 				polledBossUnit = nil
 				polledBossCastBarID = nil
 				polledBossCastStart = nil
-				polledBossCastHandled = nil
+				polledBossCastSpellID = nil
 				polledBossIgnoredCastBarID = nil
+				polledBossIgnoredChannelBarID = nil
 			end
 		end
 
 		if polledBossUnit then
+			local _, _, _, _, _, _, _, _, _, _, currentChannelBarID = UnitChannelInfo(polledBossUnit)
+			if currentChannelBarID then
+				if currentChannelBarID ~= polledBossIgnoredChannelBarID then
+					local offset = 0.6
+					if polledBossCastStart and not polledBossCastSpellID and now - polledBossCastStart < 1.5 then
+						offset = now - polledBossCastStart
+					end
+					polledBossCastStart = nil
+					polledBossCastBarID = nil
+					polledBossCastSpellID = nil
+					polledBossIgnoredChannelBarID = currentChannelBarID
+					self:RainOfChaos(offset)
+				end
+			else
+				polledBossIgnoredChannelBarID = nil
+			end
+
 			local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(polledBossUnit)
 			if currentCastBarID then
 				if currentCastBarID ~= polledBossIgnoredCastBarID then
 					if not polledBossCastStart then
 						polledBossCastStart = now - 0.1
 						polledBossCastBarID = currentCastBarID
-						polledBossCastHandled = handleBossCastStart(0.1, polledBossUnit)
+						polledBossCastSpellID = handleBossCastStart(now, 0.1, polledBossUnit)
 					elseif currentCastBarID ~= polledBossCastBarID then
 						polledBossCastBarID = currentCastBarID
 					end
-					if not polledBossCastHandled and now - polledBossCastStart >= 0.75 then
-						polledBossCastHandled = 1295984
+					if not polledBossCastSpellID and now - polledBossCastStart >= 0.75 then
 						local elapsed = now - polledBossCastStart
-						self:NetherTear(elapsed)
+						if netherTearCount <= 3 then
+							polledBossCastSpellID = 1295984
+							self:NetherTear(elapsed)
+						else
+							polledBossCastSpellID = 1295983
+							self:CaveIn(elapsed)
+						end
 					end
 				end
 			else
@@ -435,14 +538,18 @@ function mod:PollRaidTargets()
 				if polledBossCastStart then
 					local castDuration = (now - 0.1) - polledBossCastStart
 					local elapsedFromStart = now - polledBossCastStart
-					local wasHandled = polledBossCastHandled
+					local castSpellID = polledBossCastSpellID
 					polledBossCastStart = nil
 					polledBossCastBarID = nil
-					polledBossCastHandled = nil
-					activeCastBarMsg = nil
-					if not wasHandled then
+					polledBossCastSpellID = nil
+					activeCastBarText = nil
+					if not castSpellID then
 						if castDuration >= 2.2 then
-							self:NetherTear(elapsedFromStart)
+							if netherTearCount <= 3 then
+								self:NetherTear(elapsedFromStart)
+							else
+								self:CaveIn(elapsedFromStart)
+							end
 						elseif castDuration >= 0.2 then
 							self:RainOfChaos(elapsedFromStart)
 						end
@@ -464,19 +571,18 @@ function mod:InfernalSlash(offset, unit)
 	if prevInfernalSlash > 0 and castStart - prevInfernalSlash < 5 then return end
 	prevInfernalSlash = castStart
 
-	local rename = self:GetRename(1295903)
-	local msg = CL.count:format(rename, infernalSlashCount)
-	self:StopBar(msg)
-	self:SecretTargetMessage(1295903, "purple", unit, msg)
+	local infernalSlashText = self:GetRename(1295903)
+	local text = CL.count:format(infernalSlashText, infernalSlashCount)
+	self:StopBar(text)
+	self:SecretTargetMessage(1295903, "purple", unit, text)
 	if offset < 1.2 then
-		self:CastBar(1295903, 1.5 - offset, msg)
-		activeCastBarMsg = msg
+		self:CastBar(1295903, 1.5 - offset, text)
+		activeCastBarText = text
 	end
 	infernalSlashCount = infernalSlashCount + 1
-	local nextCd = 16.9 - offset
-	nextInfernalSlashTime = now + nextCd
-	local nextText = CL.count:format(rename, infernalSlashCount)
-	self:CDBar(1295903, nextCd, nextText)
+	local nextInfernalSlashCooldown = 16.9 - offset
+	nextInfernalSlashTime = now + nextInfernalSlashCooldown
+	self:CDBar(1295903, nextInfernalSlashCooldown, CL.count:format(infernalSlashText, infernalSlashCount))
 	self:PlaySound(1295903, "warning")
 
 	extendMarksOfTheLegionBar(castStart, castStart + 2.2, now)
@@ -489,19 +595,18 @@ function mod:RainOfChaos(offset)
 	if prevRainOfChaos > 0 and castStart - prevRainOfChaos < 15 then return end
 	prevRainOfChaos = castStart
 
-	local rename = self:GetRename(1295719)
-	local msg = CL.count:format(rename, rainOfChaosCount)
-	self:StopBar(msg)
-	self:Message(1295719, "orange", msg)
+	local rainOfChaosText = self:GetRename(1295719)
+	local text = CL.count:format(rainOfChaosText, rainOfChaosCount)
+	self:StopBar(text)
+	self:Message(1295719, "orange", text)
 	local activeDuration = 6.5 - offset
 	if activeDuration > 0.3 then
-		self:CastBar(1295719, activeDuration, msg)
+		self:CastBar(1295719, activeDuration, text)
 	end
 	rainOfChaosCount = rainOfChaosCount + 1
-	local nextCd = 31.5 - offset
-	nextRainOfChaosTime = now + nextCd
-	local nextText = CL.count:format(rename, rainOfChaosCount)
-	self:CDBar(1295719, nextCd, nextText)
+	local nextRainOfChaosCooldown = 30.7 - offset
+	nextRainOfChaosTime = now + nextRainOfChaosCooldown
+	self:CDBar(1295719, nextRainOfChaosCooldown, CL.count:format(rainOfChaosText, rainOfChaosCount))
 	self:PlaySound(1295719, "alert")
 
 	extendInfernalSlashBar(7.2 - offset, now)
@@ -515,25 +620,38 @@ function mod:NetherTear(offset)
 	if prevNetherTear > 0 and castStart - prevNetherTear < 15 then return end
 	prevNetherTear = castStart
 
-	local rename = self:GetRename(1295984)
-	local msg = CL.count:format(rename, netherTearCount)
-	self:Message(1295984, "cyan", msg)
+	local text = CL.count:format(self:GetRename(1295984), netherTearCount)
+	self:Message(1295984, "cyan", text)
 	if offset < 2.5 then
-		self:CastBar(1295984, 3 - offset, msg)
-		activeCastBarMsg = msg
+		self:CastBar(1295984, 3 - offset, text)
+		activeCastBarText = text
 	end
 	netherTearCount = netherTearCount + 1
 	self:PlaySound(1295984, "long")
 
 	extendInfernalSlashBar(3.6 - offset, now)
-	local minRainRemaining = 3.6 - offset
-	if minRainRemaining > 0 and nextRainOfChaosTime - now < minRainRemaining then
-		nextRainOfChaosTime = now + minRainRemaining
-		local rainText = CL.count:format(self:GetRename(1295719), rainOfChaosCount)
-		local maxTime = rainOfChaosCount == 1 and 30.2 or 31.5
-		self:CDBar(1295719, {minRainRemaining, maxTime}, rainText)
-	end
+	extendRainOfChaosBar(3.6 - offset, now)
 	extendMarksOfTheLegionBar(castStart, castStart + 3.6, now)
+end
+
+function mod:CaveIn(offset)
+	offset = offset or 0
+	local now = GetTime()
+	local castStart = now - offset
+	if prevCaveIn > 0 and castStart - prevCaveIn < 15 then return end
+	prevCaveIn = castStart
+
+	local text = self:GetRename(1295983)
+	self:Message(1295983, "red", text)
+	if offset < 3.5 then
+		self:CastBar(1295983, 4 - offset, text)
+		activeCastBarText = text
+	end
+	self:PlaySound(1295983, "alarm")
+
+	extendInfernalSlashBar(4.6 - offset, now)
+	extendRainOfChaosBar(4.6 - offset, now)
+	extendMarksOfTheLegionBar(castStart, castStart + 4.6, now)
 end
 
 function mod:MarksOfTheLegionTimer()
@@ -542,8 +660,7 @@ function mod:MarksOfTheLegionTimer()
 	nextMarksOfTheLegionTime = prevMarksOfTheLegionTime + 40.1
 	local remaining = nextMarksOfTheLegionTime - GetTime()
 	if remaining > 0 then
-		local marksMsg = CL.count:format(self:GetRename(1296016), marksOfTheLegionCount)
-		self:Bar(1296016, remaining, marksMsg)
+		self:Bar(1296016, remaining, CL.count:format(self:GetRename(1296016), marksOfTheLegionCount))
 		self:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime, function() self:MarksOfTheLegionTimer() end)
 	end
 end

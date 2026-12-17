@@ -309,10 +309,12 @@ BigWigs:AddSounds("Ravus and Darlissa", {
 
 BigWigs:AddColors("Del'lynar Songwood", {
 	[1295752] = {"blue","red"},
+	[1297898] = "orange",
 })
 
 BigWigs:AddSounds("Del'lynar Songwood", {
 	[1295752] = "warning",
+	[1297898] = "long",
 })
 
 BigWigs:AddColors("Sonya Darkhallow", {
@@ -338,11 +340,13 @@ BigWigs:AddSounds("Sonya Darkhallow", {
 BigWigs:AddColors("Umbrinoth", {
 	[1295719] = "orange",
 	[1295903] = {"blue","purple"},
+	[1295983] = "red",
 	[1295984] = "cyan",
 })
 
 BigWigs:AddSounds("Umbrinoth", {
 	[1295719] = "alert",
 	[1295903] = "warning",
+	[1295983] = "alarm",
 	[1295984] = "long",
 })

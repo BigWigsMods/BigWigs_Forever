@@ -15,26 +15,28 @@ mod:SetAllowWin(true)
 local ENVELOPING_CHECK_CALLBACK_ID = 1
 local INTERMISSION_END_CALLBACK_ID = 2
 local RAID_TARGET_POLL_CALLBACK_ID = 3
+local SHADOW_BARRAGE_BACKUP_CALLBACK_ID = 4
 local RAID_UNIT_TO_TARGET = {}
 for i = 1, 40 do
 	RAID_UNIT_TO_TARGET["raid" .. i] = "raid" .. i .. "target"
 end
 
 local castCollector = {}
-local castHandled = {}
+local castSpellIDs = {}
 local activeCastStart = nil
 local activeCastUnits = {}
-local activeCastHandled = nil
-local activeCastBarMsg = nil
+local activeCastSpellID = nil
+local activeCastBarText = nil
 local polledBossUnits = {}
 local polledBossUnit = nil
 local polledBossCastBarID = nil
 local polledBossCastStart = nil
-local polledBossCastHandled = nil
+local polledBossCastSpellID = nil
 local polledBossIgnoredCastBarID = nil
-local inIntermission = false
+local isInIntermission = false
 local intermissionCount = 0
 local shadowBarrageInIntermission = 0
+local expectedShadowBarrageTime = 0
 local forcefulKickCount = 1
 local fanOfKnivesCount = 1
 local envelopingShadowsCount = 1
@@ -46,6 +48,8 @@ local prevShadowStrike = 0
 local prevFanOfKnives = 0
 local prevEnvelopingShadows = 0
 local prevShadowBarrage = 0
+local nextForcefulKickTime = 0
+local nextFanOfKnivesTime = 0
 local nextMarkOfTheRavenTime = 0
 
 --------------------------------------------------------------------------------
@@ -115,6 +119,13 @@ local function checkEnvelopingShadowsCallback()
 	mod:CheckEnvelopingShadows()
 end
 
+local function shadowBarrageBackupCallback()
+	if isInIntermission and shadowBarrageInIntermission < 3 then
+		local elapsed = GetTime() - expectedShadowBarrageTime
+		mod:ShadowBarrage(elapsed > 0 and elapsed or 0)
+	end
+end
+
 local function scanRaidTargets()
 	polledBossUnits = {}
 	local targetList, count = mod:GetTargetList()
@@ -133,20 +144,21 @@ end
 
 function mod:OnEncounterStart()
 	castCollector = {}
-	castHandled = {}
+	castSpellIDs = {}
 	activeCastStart = nil
 	activeCastUnits = {}
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCastSpellID = nil
+	activeCastBarText = nil
 	polledBossUnits = {}
 	polledBossUnit = nil
 	polledBossCastBarID = nil
 	polledBossCastStart = nil
-	polledBossCastHandled = nil
+	polledBossCastSpellID = nil
 	polledBossIgnoredCastBarID = nil
-	inIntermission = false
+	isInIntermission = false
 	intermissionCount = 0
 	shadowBarrageInIntermission = 0
+	expectedShadowBarrageTime = 0
 	forcefulKickCount = 1
 	fanOfKnivesCount = 1
 	envelopingShadowsCount = 1
@@ -158,12 +170,13 @@ function mod:OnEncounterStart()
 	prevFanOfKnives = 0
 	prevEnvelopingShadows = 0
 	prevShadowBarrage = 0
+	local now = GetTime()
+	nextForcefulKickTime = now + 15.0
+	nextFanOfKnivesTime = now + 20.5
 	nextMarkOfTheRavenTime = 0
 
-	local kickText = CL.count:format(self:GetRename(1292753), forcefulKickCount)
-	self:CDBar(1292753, 15.4, kickText) -- Forceful Kick
-	local fanText = CL.count:format(self:GetRename(1292396), fanOfKnivesCount)
-	self:CDBar(1292396, 20.6, fanText) -- Fan of Knives
+	self:CDBar(1292753, 15.0, CL.count:format(self:GetRename(1292753), forcefulKickCount)) -- Forceful Kick
+	self:CDBar(1292396, 20.5, CL.count:format(self:GetRename(1292396), fanOfKnivesCount)) -- Fan of Knives
 
 	scanRaidTargets()
 
@@ -186,35 +199,35 @@ local function getActiveCastUnit()
 		end
 		activeCastUnits[trackedCastBarID] = nil
 		castCollector[trackedCastBarID] = nil
-		castHandled[trackedCastBarID] = nil
+		castSpellIDs[trackedCastBarID] = nil
 	end
 	activeCastStart = nil
 	activeCastUnits = {}
-	activeCastHandled = nil
+	activeCastSpellID = nil
 	return nil
 end
 
 local function clearCastEntry(castBarID)
 	if not castBarID then return end
 	local castStart = castCollector[castBarID]
-	local wasHandled = castHandled[castBarID] or activeCastHandled
+	local castSpellID = castSpellIDs[castBarID] or activeCastSpellID
 	castCollector[castBarID] = nil
-	castHandled[castBarID] = nil
+	castSpellIDs[castBarID] = nil
 	activeCastUnits[castBarID] = nil
 	if castStart and activeCastStart == castStart then
 		if getActiveCastUnit() then
 			return
 		end
 		mod:CancelCallback(ENVELOPING_CHECK_CALLBACK_ID)
-		if activeCastBarMsg then
-			mod:StopCastBar(activeCastBarMsg)
-			activeCastBarMsg = nil
+		if activeCastBarText then
+			mod:StopCastBar(activeCastBarText)
+			activeCastBarText = nil
 		end
-		if wasHandled == 1292753 then
+		if castSpellID == 1292753 then
 			prevForcefulKick = 0
 		end
 		castCollector = {}
-		castHandled = {}
+		castSpellIDs = {}
 	end
 end
 
@@ -228,11 +241,27 @@ local function handleBossCastStart(now, offset, unit)
 			mod:ForcefulKick(offset, unit)
 			return 1292753
 		end
-	elseif inIntermission then
+	elseif isInIntermission then
 		mod:ShadowBarrage(offset)
 		return 1305053
+	elseif UnitExists(unit .. "target") then
+		mod:EnvelopingShadows(offset)
+		return 1292989
+	else
+		mod:FanOfKnives(offset)
+		return 1292396
 	end
-	return nil
+end
+
+local function startIntermissionShadowBarrage(now, unit, castBarID)
+	local offset = (expectedShadowBarrageTime > 0 and now > expectedShadowBarrageTime and now - expectedShadowBarrageTime < 2.8) and (now - expectedShadowBarrageTime) or 0
+	activeCastStart = now - offset
+	activeCastUnits = { [castBarID] = unit }
+	activeCastSpellID = 1305053
+	activeCastBarText = nil
+	castCollector = { [castBarID] = activeCastStart }
+	castSpellIDs = { [castBarID] = 1305053 }
+	mod:ShadowBarrage(offset)
 end
 
 function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
@@ -242,75 +271,78 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	if not castGUID then
 		if activeCastStart and now - activeCastStart < 4.0 then
 			castCollector[castBarID] = activeCastStart
-			castHandled[castBarID] = activeCastHandled
+			castSpellIDs[castBarID] = activeCastSpellID
 			activeCastUnits[castBarID] = unit
 		elseif polledBossCastStart and now - polledBossCastStart < 4.0 then
 			activeCastStart = polledBossCastStart
 			activeCastUnits = { [castBarID] = unit }
-			activeCastHandled = polledBossCastHandled
+			activeCastSpellID = polledBossCastSpellID
 			castCollector = { [castBarID] = polledBossCastStart }
-			castHandled = { [castBarID] = polledBossCastHandled }
+			castSpellIDs = { [castBarID] = polledBossCastSpellID }
 			polledBossCastStart = nil
-			polledBossCastHandled = nil
-			if not activeCastHandled then
+			polledBossCastSpellID = nil
+			if not activeCastSpellID or activeCastSpellID == 1292396 then
 				local remaining = 0.75 - (now - activeCastStart)
 				self:ScheduleCallback(ENVELOPING_CHECK_CALLBACK_ID, remaining > 0.05 and remaining or 0.05, checkEnvelopingShadowsCallback)
 			end
+		elseif isInIntermission and UnitSpellTargetName(unit) == nil then
+			startIntermissionShadowBarrage(now, unit, castBarID)
 		end
 		return
 	end
 
 	if activeCastStart and now - activeCastStart < 0.8 then
 		castCollector[castBarID] = activeCastStart
-		castHandled[castBarID] = activeCastHandled
+		castSpellIDs[castBarID] = activeCastSpellID
 		activeCastUnits[castBarID] = unit
 		return
 	end
 
-	if polledBossCastStart and now - polledBossCastStart < 0.8 and polledBossCastHandled then
+	if polledBossCastStart and now - polledBossCastStart < 0.8 and polledBossCastSpellID then
 		activeCastStart = polledBossCastStart
 		activeCastUnits = { [castBarID] = unit }
-		activeCastHandled = polledBossCastHandled
+		activeCastSpellID = polledBossCastSpellID
 		castCollector = { [castBarID] = polledBossCastStart }
-		castHandled = { [castBarID] = polledBossCastHandled }
+		castSpellIDs = { [castBarID] = polledBossCastSpellID }
 		polledBossCastStart = nil
-		polledBossCastHandled = nil
+		polledBossCastSpellID = nil
 		return
 	end
 	polledBossCastStart = nil
-	polledBossCastHandled = nil
+	polledBossCastSpellID = nil
 
 	self:CancelCallback(ENVELOPING_CHECK_CALLBACK_ID)
 	activeCastStart = now
 	activeCastUnits = { [castBarID] = unit }
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCastSpellID = nil
+	activeCastBarText = nil
 	castCollector = { [castBarID] = now }
-	castHandled = {}
+	castSpellIDs = {}
 
-	local handled = handleBossCastStart(now, 0, unit)
-	if handled then
-		activeCastHandled = handled
-		castHandled[castBarID] = handled
-	else
+	local castSpellID = handleBossCastStart(now, 0, unit)
+	if castSpellID then
+		activeCastSpellID = castSpellID
+		castSpellIDs[castBarID] = castSpellID
+	end
+	if not castSpellID or castSpellID == 1292396 then
 		self:ScheduleCallback(ENVELOPING_CHECK_CALLBACK_ID, 0.75, checkEnvelopingShadowsCallback)
 	end
 end
 
 function mod:CheckEnvelopingShadows()
-	if not activeCastStart or activeCastHandled then return end
+	if not activeCastStart or (activeCastSpellID and activeCastSpellID ~= 1292396) then return end
 	if not getActiveCastUnit() then
-		if activeCastBarMsg then
-			self:StopCastBar(activeCastBarMsg)
-			activeCastBarMsg = nil
+		if activeCastBarText then
+			self:StopCastBar(activeCastBarText)
+			activeCastBarText = nil
 		end
 		castCollector = {}
-		castHandled = {}
+		castSpellIDs = {}
 		return
 	end
-	activeCastHandled = 1292989
+	activeCastSpellID = 1292989
 	for trackedCastBarID in next, activeCastUnits do
-		castHandled[trackedCastBarID] = 1292989
+		castSpellIDs[trackedCastBarID] = 1292989
 	end
 	local elapsed = GetTime() - activeCastStart
 	self:EnvelopingShadows(elapsed)
@@ -320,19 +352,19 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or not isSonya(unit) then return end
 	local castStart = castCollector[castBarID]
 	if not castStart then return end
-	local handled = castHandled[castBarID] or activeCastHandled
+	local castSpellID = castSpellIDs[castBarID] or activeCastSpellID
 	self:CancelCallback(ENVELOPING_CHECK_CALLBACK_ID)
 	activeCastStart = nil
 	activeCastUnits = {}
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCastSpellID = nil
+	activeCastBarText = nil
 	castCollector = {}
-	castHandled = {}
+	castSpellIDs = {}
 
-	if not handled then
+	if not castSpellID then
 		local castDuration = GetTime() - castStart
 		if castDuration >= 1.5 then
-			if inIntermission then
+			if isInIntermission then
 				self:ShadowBarrage(castDuration)
 			else
 				self:EnvelopingShadows(castDuration)
@@ -349,6 +381,21 @@ end
 
 function mod:UNIT_SPELLCAST_INTERRUPTED(_, _, _, _, _, castBarID)
 	clearCastEntry(castBarID)
+end
+
+function mod:NAME_PLATE_UNIT_ADDED(_, unit)
+	if not isInIntermission or not isSonya(unit) then return end
+	local _, _, _, _, _, _, _, _, _, castBarID = UnitCastingInfo(unit)
+	if not castBarID or castCollector[castBarID] or UnitSpellTargetName(unit) ~= nil then return end
+
+	local now = GetTime()
+	if activeCastStart and now - activeCastStart < 0.8 then
+		castCollector[castBarID] = activeCastStart
+		castSpellIDs[castBarID] = activeCastSpellID
+		activeCastUnits[castBarID] = unit
+		return
+	end
+	startIntermissionShadowBarrage(now, unit, castBarID)
 end
 
 function mod:UNIT_TARGET(_, unit)
@@ -369,15 +416,15 @@ function mod:PollRaidTargets()
 	local now = GetTime()
 	if activeCastStart and getActiveCastUnit() then
 		polledBossCastStart = nil
-		polledBossCastHandled = nil
+		polledBossCastSpellID = nil
 		if polledBossUnit and isSonya(polledBossUnit) then
-			local _, _, _, _, _, _, _, _, _, nativeCastBarID = UnitCastingInfo(polledBossUnit)
-			polledBossCastBarID = nativeCastBarID
-			polledBossIgnoredCastBarID = nativeCastBarID
+			local _, _, _, _, _, _, _, _, _, directCastBarID = UnitCastingInfo(polledBossUnit)
+			polledBossCastBarID = directCastBarID
+			polledBossIgnoredCastBarID = directCastBarID
 		end
 	else
-		local bossValid = polledBossUnit and isSonya(polledBossUnit)
-		if not bossValid then
+		local isBossValid = polledBossUnit and isSonya(polledBossUnit)
+		if not isBossValid then
 			if polledBossUnit then
 				polledBossUnits[polledBossUnit] = nil
 			end
@@ -404,7 +451,7 @@ function mod:PollRaidTargets()
 				polledBossUnit = nil
 				polledBossCastBarID = nil
 				polledBossCastStart = nil
-				polledBossCastHandled = nil
+				polledBossCastSpellID = nil
 				polledBossIgnoredCastBarID = nil
 			end
 		end
@@ -416,12 +463,12 @@ function mod:PollRaidTargets()
 					if not polledBossCastStart then
 						polledBossCastStart = now - 0.1
 						polledBossCastBarID = currentCastBarID
-						polledBossCastHandled = handleBossCastStart(now, 0.1, polledBossUnit)
+						polledBossCastSpellID = handleBossCastStart(now, 0.1, polledBossUnit)
 					elseif currentCastBarID ~= polledBossCastBarID then
 						polledBossCastBarID = currentCastBarID
 					end
-					if not polledBossCastHandled and now - polledBossCastStart >= 0.75 then
-						polledBossCastHandled = 1292989
+					if (not polledBossCastSpellID or polledBossCastSpellID == 1292396) and now - polledBossCastStart >= 0.75 then
+						polledBossCastSpellID = 1292989
 						local elapsed = now - polledBossCastStart
 						self:EnvelopingShadows(elapsed)
 					end
@@ -431,14 +478,14 @@ function mod:PollRaidTargets()
 				if polledBossCastStart then
 					local castDuration = (now - 0.1) - polledBossCastStart
 					local elapsedFromStart = now - polledBossCastStart
-					local wasHandled = polledBossCastHandled
+					local castSpellID = polledBossCastSpellID
 					polledBossCastStart = nil
 					polledBossCastBarID = nil
-					polledBossCastHandled = nil
-					activeCastBarMsg = nil
-					if not wasHandled then
+					polledBossCastSpellID = nil
+					activeCastBarText = nil
+					if not castSpellID then
 						if castDuration >= 1.5 then
-							if inIntermission then
+							if isInIntermission then
 								self:ShadowBarrage(elapsedFromStart)
 							elseif castDuration >= 2.2 then
 								self:EnvelopingShadows(elapsedFromStart)
@@ -465,14 +512,14 @@ function mod:ForcefulKick(offset, unit)
 	prevForcefulKick = castStart
 	prevForcefulKickStart = castStart
 
-	local rename = self:GetRename(1292753)
-	local msg = CL.count:format(rename, forcefulKickCount)
-	self:StopBar(msg)
-	self:SecretTargetMessage(1292753, "purple", unit, msg)
+	local forcefulKickText = self:GetRename(1292753)
+	local text = CL.count:format(forcefulKickText, forcefulKickCount)
+	self:StopBar(text)
+	self:SecretTargetMessage(1292753, "purple", unit, text)
 	forcefulKickCount = forcefulKickCount + 1
-	local nextCd = intermissionCount == 0 and 15.7 or 20.5
-	local nextText = CL.count:format(rename, forcefulKickCount)
-	self:CDBar(1292753, nextCd - offset, nextText)
+	local nextForcefulKickCooldown = intermissionCount == 0 and 15.7 or 20.5
+	nextForcefulKickTime = castStart + nextForcefulKickCooldown
+	self:CDBar(1292753, nextForcefulKickCooldown - offset, CL.count:format(forcefulKickText, forcefulKickCount))
 	self:PlaySound(1292753, "info")
 end
 
@@ -481,8 +528,7 @@ function mod:ShadowStrike(unit)
 	if prevShadowStrike > 0 and now - prevShadowStrike < 5 then return end
 	prevShadowStrike = now
 
-	local msg = self:GetRename(1292387)
-	self:SecretTargetMessage(1292387, "purple", unit, msg)
+	self:SecretTargetMessage(1292387, "purple", unit, self:GetRename(1292387))
 	self:PlaySound(1292387, "alert")
 end
 
@@ -493,14 +539,14 @@ function mod:FanOfKnives(offset)
 	if prevFanOfKnives > 0 and castStart - prevFanOfKnives < 10 then return end
 	prevFanOfKnives = castStart
 
-	local rename = self:GetRename(1292396)
-	local msg = CL.count:format(rename, fanOfKnivesCount)
-	self:StopBar(msg)
-	self:Message(1292396, "yellow", msg)
+	local fanOfKnivesText = self:GetRename(1292396)
+	local text = CL.count:format(fanOfKnivesText, fanOfKnivesCount)
+	self:StopBar(text)
+	self:Message(1292396, "yellow", text)
 	fanOfKnivesCount = fanOfKnivesCount + 1
-	local nextCd = intermissionCount == 0 and 20.2 or 30.2
-	local nextText = CL.count:format(rename, fanOfKnivesCount)
-	self:CDBar(1292396, nextCd - offset, nextText)
+	local nextFanOfKnivesCooldown = intermissionCount == 0 and 20.2 or 30.0
+	nextFanOfKnivesTime = castStart + nextFanOfKnivesCooldown
+	self:CDBar(1292396, nextFanOfKnivesCooldown - offset, CL.count:format(fanOfKnivesText, fanOfKnivesCount))
 	self:PlaySound(1292396, "alert")
 end
 
@@ -513,27 +559,27 @@ function mod:EnvelopingShadows(offset)
 
 	self:CancelCallback(1308908)
 	self:CancelCallback(1292836)
-	local kickText = CL.count:format(self:GetRename(1292753), forcefulKickCount)
-	self:StopBar(kickText)
-	local fanText = CL.count:format(self:GetRename(1292396), fanOfKnivesCount)
-	self:StopBar(fanText)
-	local markText = CL.count:format(self:GetRename(1308908), markOfTheRavenCount)
-	self:StopBar(markText)
+	self:StopBar(CL.count:format(self:GetRename(1292753), forcefulKickCount))
+	self:StopBar(CL.count:format(self:GetRename(1292396), fanOfKnivesCount))
+	self:StopBar(CL.count:format(self:GetRename(1308908), markOfTheRavenCount))
 
-	inIntermission = true
+	isInIntermission = true
 	intermissionCount = intermissionCount + 1
 	shadowBarrageInIntermission = 0
+	self:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 	self:ScheduleCallbackAt(INTERMISSION_END_CALLBACK_ID, castStart + 26.5, function() self:IntermissionOver(castStart) end)
 
-	local msg = CL.count:format(self:GetRename(1292989), envelopingShadowsCount)
-	self:Message(1292989, "cyan", msg)
+	local text = CL.count:format(self:GetRename(1292989), envelopingShadowsCount)
+	self:Message(1292989, "cyan", text)
 	if offset < 2.5 then
-		self:CastBar(1292989, 3 - offset, msg)
-		activeCastBarMsg = msg
+		self:CastBar(1292989, 3 - offset, text)
+		activeCastBarText = text
 	end
 	envelopingShadowsCount = envelopingShadowsCount + 1
-	local barrageText = CL.count:format(self:GetRename(1305053), shadowBarrageCount)
-	self:Bar(1305053, 7.3 - offset, barrageText)
+	self:Bar(1305053, 7.2 - offset, CL.count:format(self:GetRename(1305053), shadowBarrageCount))
+	expectedShadowBarrageTime = castStart + 7.28
+	-- Backup for players facing away when Sonya teleports in mid-cast
+	self:ScheduleCallbackAt(SHADOW_BARRAGE_BACKUP_CALLBACK_ID, castStart + 7.8, shadowBarrageBackupCallback)
 	self:PlaySound(1292989, "long")
 end
 
@@ -544,61 +590,65 @@ function mod:ShadowBarrage(offset)
 	if prevShadowBarrage > 0 and castStart - prevShadowBarrage < 4 then return end
 	prevShadowBarrage = castStart
 
+	self:CancelCallback(SHADOW_BARRAGE_BACKUP_CALLBACK_ID)
 	shadowBarrageInIntermission = shadowBarrageInIntermission + 1
-	local rename = self:GetRename(1305053)
-	local msg = CL.count:format(rename, shadowBarrageCount)
-	self:StopBar(msg)
-	self:Message(1305053, "orange", msg)
+	local shadowBarrageText = self:GetRename(1305053)
+	local text = CL.count:format(shadowBarrageText, shadowBarrageCount)
+	self:StopBar(text)
+	self:Message(1305053, "orange", text)
 	if offset < 2.5 then
-		self:CastBar(1305053, 3 - offset, msg)
-		activeCastBarMsg = msg
+		self:CastBar(1305053, 3 - offset, text)
+		activeCastBarText = text
 	end
 	shadowBarrageCount = shadowBarrageCount + 1
 	if shadowBarrageInIntermission < 3 then
-		local nextText = CL.count:format(rename, shadowBarrageCount)
-		self:Bar(1305053, 6.1 - offset, nextText)
+		self:Bar(1305053, 6.0 - offset, CL.count:format(shadowBarrageText, shadowBarrageCount))
+		expectedShadowBarrageTime = castStart + 6.06
+		-- Backup for players facing away when Sonya teleports in mid-cast
+		self:ScheduleCallbackAt(SHADOW_BARRAGE_BACKUP_CALLBACK_ID, castStart + 6.6, shadowBarrageBackupCallback)
+	else
+		expectedShadowBarrageTime = 0
 	end
 	self:PlaySound(1305053, "warning")
 end
 
 function mod:IntermissionOver(envelopingStart)
-	if not inIntermission then return end
-	inIntermission = false
+	if not isInIntermission then return end
+	isInIntermission = false
+	self:CancelCallback(SHADOW_BARRAGE_BACKUP_CALLBACK_ID)
+	self:UnregisterEvent("NAME_PLATE_UNIT_ADDED")
+	expectedShadowBarrageTime = 0
 
 	local now = GetTime()
-	local kickText = CL.count:format(self:GetRename(1292753), forcefulKickCount)
-	self:CDBar(1292753, (envelopingStart + 40.1) - now, kickText)
-	local fanText = CL.count:format(self:GetRename(1292396), fanOfKnivesCount)
-	self:CDBar(1292396, (envelopingStart + 45.5) - now, fanText)
+	nextForcefulKickTime = envelopingStart + 40.0
+	self:CDBar(1292753, nextForcefulKickTime - now, CL.count:format(self:GetRename(1292753), forcefulKickCount))
+	nextFanOfKnivesTime = envelopingStart + 45.5
+	self:CDBar(1292396, nextFanOfKnivesTime - now, CL.count:format(self:GetRename(1292396), fanOfKnivesCount))
 
 	nextMarkOfTheRavenTime = envelopingStart + 36.8
-	local markText = CL.count:format(self:GetRename(1308908), markOfTheRavenCount)
-	self:Bar(1308908, nextMarkOfTheRavenTime - now, markText)
+	self:Bar(1308908, nextMarkOfTheRavenTime - now, CL.count:format(self:GetRename(1308908), markOfTheRavenCount))
 	self:ScheduleCallbackAt(1308908, nextMarkOfTheRavenTime, function() self:MarkOfTheRavenTimer() end)
 
 	if intermissionCount == 3 then
-		local avatarTime = envelopingStart + 30.3
-		local avatarText = self:GetRename(1292836)
-		self:Bar(1292836, avatarTime - now, avatarText)
+		local avatarTime = envelopingStart + 30.0
+		self:Bar(1292836, avatarTime - now, self:GetRename(1292836))
 		self:ScheduleCallbackAt(1292836, avatarTime, function() self:AvatarOfVengeance() end)
 	end
 end
 
 function mod:MarkOfTheRavenTimer()
-	if inIntermission then return end
+	if isInIntermission then return end
 	markOfTheRavenCount = markOfTheRavenCount + 1
-	nextMarkOfTheRavenTime = nextMarkOfTheRavenTime + 25.6
+	nextMarkOfTheRavenTime = nextMarkOfTheRavenTime + 25.5
 	local remaining = nextMarkOfTheRavenTime - GetTime()
 	if remaining > 0 then
-		local markText = CL.count:format(self:GetRename(1308908), markOfTheRavenCount)
-		self:Bar(1308908, remaining, markText)
+		self:Bar(1308908, remaining, CL.count:format(self:GetRename(1308908), markOfTheRavenCount))
 		self:ScheduleCallbackAt(1308908, nextMarkOfTheRavenTime, function() self:MarkOfTheRavenTimer() end)
 	end
 end
 
 function mod:AvatarOfVengeance()
-	local msg = self:GetRename(1292836)
-	self:Message(1292836, "cyan", msg)
+	self:Message(1292836, "cyan", self:GetRename(1292836))
 	self:PlaySound(1292836, "long")
 	self:RegisterEvent("UNIT_HEALTH")
 end
@@ -611,15 +661,24 @@ end
 
 function mod:Assimilate()
 	local now = GetTime()
-	local msg = self:GetRename(1292832)
-	self:Message(1292832, "green", msg)
-	self:Bar(1292832, 10, msg)
+	local text = self:GetRename(1292832)
+	self:Message(1292832, "green", text)
+	self:Bar(1292832, 10, text)
 	self:PlaySound(1292832, "info")
 
-	if not inIntermission and nextMarkOfTheRavenTime > now + 1.0 and nextMarkOfTheRavenTime < now + 10.5 then
-		nextMarkOfTheRavenTime = now + 11.5
-		local markText = CL.count:format(self:GetRename(1308908), markOfTheRavenCount)
-		self:Bar(1308908, 11.5, markText)
-		self:ScheduleCallbackAt(1308908, nextMarkOfTheRavenTime, function() self:MarkOfTheRavenTimer() end)
+	if not isInIntermission then
+		if nextForcefulKickTime - now < 10.0 then
+			nextForcefulKickTime = now + 10.0
+			self:CDBar(1292753, {10.0, 20.5}, CL.count:format(self:GetRename(1292753), forcefulKickCount))
+		end
+		if nextFanOfKnivesTime - now < 10.5 then
+			nextFanOfKnivesTime = now + 10.5
+			self:CDBar(1292396, {10.5, 30.0}, CL.count:format(self:GetRename(1292396), fanOfKnivesCount))
+		end
+		if nextMarkOfTheRavenTime > now + 1.0 and nextMarkOfTheRavenTime < now + 10.5 then
+			nextMarkOfTheRavenTime = now + 11.5
+			self:Bar(1308908, {11.5, 25.5}, CL.count:format(self:GetRename(1308908), markOfTheRavenCount))
+			self:ScheduleCallbackAt(1308908, nextMarkOfTheRavenTime, function() self:MarkOfTheRavenTimer() end)
+		end
 	end
 end
