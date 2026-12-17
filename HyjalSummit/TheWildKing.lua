@@ -17,21 +17,22 @@ local BEAST_FORM_END_CALLBACK_ID = 1
 local STAGE2_CALLBACK_ID = 2
 
 local castCollector = {}
-local castHandled = {}
+local castAlerted = {}
 local activeCastStart = nil
 local activeCastUnits = {}
-local activeCastHandled = nil
+local isActiveCastAlerted = nil
 local inBeastForm = false
 local beastFormStartTime = 0
 local prevBeastFormEnd = 0
+local lastStage1CastOrFormEnd = 0
 local prevModelChange = 0
 local wildFormPending = false
 local wildFormStarted = false
 local savageSlamCount = 1
 local prevSavageSlam = 0
 local savageSlamName = mod:SpellName(1269868)
-local activeSavageSlamCastBarMsg = nil
-local pendingSavageSlamBarMsg = nil
+local activeSavageSlamCastBarText = nil
+local pendingSavageSlamBarText = nil
 
 --------------------------------------------------------------------------------
 -- Localization
@@ -87,20 +88,21 @@ end
 
 function mod:OnEncounterStart()
 	castCollector = {}
-	castHandled = {}
+	castAlerted = {}
 	activeCastStart = nil
 	activeCastUnits = {}
-	activeCastHandled = nil
+	isActiveCastAlerted = nil
 	inBeastForm = false
 	beastFormStartTime = 0
 	prevBeastFormEnd = 0
+	lastStage1CastOrFormEnd = 0
 	prevModelChange = 0
 	wildFormPending = false
 	wildFormStarted = false
 	savageSlamCount = 1
 	prevSavageSlam = 0
-	activeSavageSlamCastBarMsg = nil
-	pendingSavageSlamBarMsg = nil
+	activeSavageSlamCastBarText = nil
+	pendingSavageSlamBarText = nil
 
 	self:SetStage(1)
 
@@ -115,28 +117,6 @@ end
 -- Event Handlers
 --
 
-local function clearCastEntry(castBarID)
-	if not castBarID then return end
-	local castStart = castCollector[castBarID]
-	castCollector[castBarID] = nil
-	castHandled[castBarID] = nil
-	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		mod:CancelCallback(1269868)
-		mod:CancelCallback(1269150)
-		if activeSavageSlamCastBarMsg then
-			mod:StopCastBar(activeSavageSlamCastBarMsg)
-			activeSavageSlamCastBarMsg = nil
-		end
-		for trackedCastBarID in next, activeCastUnits do
-			castCollector[trackedCastBarID] = nil
-			castHandled[trackedCastBarID] = nil
-		end
-		activeCastStart = nil
-		activeCastUnits = {}
-		activeCastHandled = nil
-	end
-end
-
 local function getActiveCastUnit()
 	for trackedCastBarID, unit in next, activeCastUnits do
 		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
@@ -145,22 +125,47 @@ local function getActiveCastUnit()
 		else
 			activeCastUnits[trackedCastBarID] = nil
 			castCollector[trackedCastBarID] = nil
-			castHandled[trackedCastBarID] = nil
+			castAlerted[trackedCastBarID] = nil
 		end
+	end
+end
+
+local function clearCastEntry(castBarID)
+	if not castBarID then return end
+	local castStart = castCollector[castBarID]
+	castCollector[castBarID] = nil
+	castAlerted[castBarID] = nil
+	local wasActiveCast = activeCastUnits[castBarID] or (castStart and activeCastStart == castStart)
+	activeCastUnits[castBarID] = nil
+	if wasActiveCast then
+		if getActiveCastUnit() then
+			return
+		end
+		mod:CancelCallback(1269868)
+		mod:CancelCallback(1269150)
+		if activeSavageSlamCastBarText then
+			mod:StopCastBar(activeSavageSlamCastBarText)
+			activeSavageSlamCastBarText = nil
+		end
+		activeCastStart = nil
+		activeCastUnits = {}
+		isActiveCastAlerted = nil
 	end
 end
 
 function mod:BeastFormEnded()
 	inBeastForm = false
-	prevBeastFormEnd = GetTime()
-	if pendingSavageSlamBarMsg then
-		self:StopBar(pendingSavageSlamBarMsg)
-		pendingSavageSlamBarMsg = nil
+	local now = GetTime()
+	prevBeastFormEnd = now
+	lastStage1CastOrFormEnd = now
+	if pendingSavageSlamBarText then
+		self:StopBar(pendingSavageSlamBarText)
+		pendingSavageSlamBarText = nil
 	end
 end
 
 function mod:UNIT_MODEL_CHANGED(_, unit)
-	if self:GetStage() ~= 1 or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
+	if self:GetStage() ~= 1 or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) or UnitIsDead(unit) then return end
 	local now = GetTime()
 	if now - prevModelChange < 0.5 then return end
 	prevModelChange = now
@@ -182,19 +187,20 @@ function mod:UNIT_MODEL_CHANGED(_, unit)
 		self:CancelCallback(BEAST_FORM_END_CALLBACK_ID)
 		inBeastForm = false
 		prevBeastFormEnd = now
-		if pendingSavageSlamBarMsg then
-			self:StopBar(pendingSavageSlamBarMsg)
-			pendingSavageSlamBarMsg = nil
+		lastStage1CastOrFormEnd = now
+		if pendingSavageSlamBarText then
+			self:StopBar(pendingSavageSlamBarText)
+			pendingSavageSlamBarText = nil
 		end
-		if formElapsed < 29.2 then
-			if activeSavageSlamCastBarMsg then
-				self:StopCastBar(activeSavageSlamCastBarMsg)
-				activeSavageSlamCastBarMsg = nil
+		if formElapsed < 29.85 then
+			if activeSavageSlamCastBarText then
+				self:StopCastBar(activeSavageSlamCastBarText)
+				activeSavageSlamCastBarText = nil
 			end
 			if not wildFormPending and not wildFormStarted then
 				wildFormPending = true
-				local wildRename = self:GetRename(1269150)
-				self:Bar(1269150, 6.1, wildRename)
+				local wildFormText = self:GetRename(1269150)
+				self:Bar(1269150, 6.0, wildFormText)
 			end
 		end
 	end
@@ -207,7 +213,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	if not castGUID then
 		if activeCastStart and now - activeCastStart < 16.0 then
 			castCollector[castBarID] = activeCastStart
-			castHandled[castBarID] = activeCastHandled
+			castAlerted[castBarID] = isActiveCastAlerted
 			activeCastUnits[castBarID] = unit
 		end
 		return
@@ -219,29 +225,46 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	if activeCastStart and now - activeCastStart < 1 then
 		castCollector[castBarID] = activeCastStart
-		castHandled[castBarID] = activeCastHandled
+		castAlerted[castBarID] = isActiveCastAlerted
 		activeCastUnits[castBarID] = unit
 		return
 	end
 
-	local staleCastBarID = next(activeCastUnits)
-	if staleCastBarID then
-		activeSavageSlamCastBarMsg = nil
-		clearCastEntry(staleCastBarID)
+	local timeSinceLastStage1Activity = lastStage1CastOrFormEnd > 0 and (now - lastStage1CastOrFormEnd) or 0
+	lastStage1CastOrFormEnd = now
+
+	self:CancelCallback(1269868)
+	self:CancelCallback(1269150)
+	for trackedCastBarID in next, activeCastUnits do
+		castCollector[trackedCastBarID] = nil
+		castAlerted[trackedCastBarID] = nil
 	end
 
 	castCollector[castBarID] = now
 	activeCastStart = now
 	activeCastUnits = { [castBarID] = unit }
-	activeCastHandled = nil
+	isActiveCastAlerted = nil
+	activeSavageSlamCastBarText = nil
 
+	local spellTargetName = UnitSpellTargetName(unit)
 	if wildFormPending then
-		castHandled[castBarID] = true
-		activeCastHandled = true
+		castAlerted[castBarID] = true
+		isActiveCastAlerted = true
 		self:WildForm(0)
-	elseif inBeastForm and now - beastFormStartTime >= 7.5 and UnitExists(unit.."target") then
-		castHandled[castBarID] = true
-		activeCastHandled = true
+	elseif spellTargetName ~= nil then
+		if inBeastForm then
+			self:CancelCallback(BEAST_FORM_END_CALLBACK_ID)
+			self:BeastFormEnded()
+		end
+		castAlerted[castBarID] = true
+		isActiveCastAlerted = true
+	elseif not UnitExists(unit.."target") and not inBeastForm and timeSinceLastStage1Activity >= 5.2 then
+		castAlerted[castBarID] = true
+		isActiveCastAlerted = true
+		self:WildForm(0)
+	elseif UnitExists(unit.."target") and ((inBeastForm and now - beastFormStartTime >= 7.5) or (not inBeastForm and prevBeastFormEnd > 0 and now - prevBeastFormEnd < 1.5)) then
+		castAlerted[castBarID] = true
+		isActiveCastAlerted = true
 		self:SavageSlam(0)
 	else
 		self:ScheduleCallback(1269868, 2.3, function() self:CheckLateSavageSlam() end)
@@ -250,21 +273,21 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 end
 
 function mod:CheckLateSavageSlam()
-	if not activeCastStart or activeCastHandled or self:GetStage() ~= 1 then return end
+	if not activeCastStart or isActiveCastAlerted or self:GetStage() ~= 1 then return end
 	local activeUnit = getActiveCastUnit()
 	if not activeUnit then
 		self:CancelCallback(1269150)
 		activeCastStart = nil
-		activeCastHandled = nil
+		isActiveCastAlerted = nil
 		activeCastUnits = {}
 		return
 	end
 	if self:UnitLevel(activeUnit) ~= -1 then return end
 
 	if UnitExists(activeUnit .. "target") then
-		activeCastHandled = true
+		isActiveCastAlerted = true
 		for trackedCastBarID in next, activeCastUnits do
-			castHandled[trackedCastBarID] = true
+			castAlerted[trackedCastBarID] = true
 		end
 		self:CancelCallback(1269150)
 		local elapsed = GetTime() - activeCastStart
@@ -277,13 +300,13 @@ function mod:CheckWildForm()
 	if not getActiveCastUnit() then
 		self:CancelCallback(1269868)
 		activeCastStart = nil
-		activeCastHandled = nil
+		isActiveCastAlerted = nil
 		activeCastUnits = {}
 		return
 	end
-	activeCastHandled = true
+	isActiveCastAlerted = true
 	for trackedCastBarID in next, activeCastUnits do
-		castHandled[trackedCastBarID] = true
+		castAlerted[trackedCastBarID] = true
 	end
 	local elapsed = GetTime() - activeCastStart
 	self:WildForm(elapsed)
@@ -291,15 +314,28 @@ end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
-	local castStart = castCollector[castBarID]
-	local wasHandled = castHandled[castBarID]
-	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		activeSavageSlamCastBarMsg = nil
+	local now = GetTime()
+	if self:GetStage() == 1 then
+		lastStage1CastOrFormEnd = now
 	end
-	clearCastEntry(castBarID)
+	local castStart = castCollector[castBarID]
+	local wasAlerted = castAlerted[castBarID]
+	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
+		self:CancelCallback(1269868)
+		self:CancelCallback(1269150)
+		for trackedCastBarID in next, activeCastUnits do
+			castCollector[trackedCastBarID] = nil
+			castAlerted[trackedCastBarID] = nil
+		end
+		activeCastStart = nil
+		activeCastUnits = {}
+		isActiveCastAlerted = nil
+		activeSavageSlamCastBarText = nil
+	end
+	castCollector[castBarID] = nil
+	castAlerted[castBarID] = nil
 
-	if castStart and not wasHandled and self:GetStage() == 1 then
-		local now = GetTime()
+	if castStart and not wasAlerted and self:GetStage() == 1 then
 		local castDuration = now - castStart
 		if castDuration >= 10.0 then
 			self:WildForm(castDuration)
@@ -314,12 +350,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 			end
 		elseif castDuration >= 1.7 and castDuration < 2.3 and inBeastForm then
 			self:CancelCallback(BEAST_FORM_END_CALLBACK_ID)
-			inBeastForm = false
-			prevBeastFormEnd = now
-			if pendingSavageSlamBarMsg then
-				self:StopBar(pendingSavageSlamBarMsg)
-				pendingSavageSlamBarMsg = nil
-			end
+			self:BeastFormEnded()
 		end
 	end
 end
@@ -338,27 +369,26 @@ function mod:SavageSlam(elapsed)
 	if prevSavageSlam > 0 and now - prevSavageSlam < 5 then return end
 	prevSavageSlam = now - elapsed
 
-	local rename = self:GetRename(1269868)
-	local msg = CL.count:format(rename, savageSlamCount)
-	if pendingSavageSlamBarMsg then
-		self:StopBar(pendingSavageSlamBarMsg)
-		pendingSavageSlamBarMsg = nil
+	local savageSlamText = CL.count:format(self:GetRename(1269868), savageSlamCount)
+	if pendingSavageSlamBarText then
+		self:StopBar(pendingSavageSlamBarText)
+		pendingSavageSlamBarText = nil
 	end
-	self:StopBar(msg)
-	self:Message(1269868, "red", msg)
-	local remaining = 3 - elapsed
-	if remaining > 0.3 then
-		self:CastBar(1269868, remaining, msg)
-		activeSavageSlamCastBarMsg = msg
+	self:StopBar(savageSlamText)
+	self:Message(1269868, "red", savageSlamText)
+	local remainingSeconds = 3 - elapsed
+	if remainingSeconds > 0.3 then
+		self:CastBar(1269868, remainingSeconds, savageSlamText)
+		activeSavageSlamCastBarText = savageSlamText
 	end
 	savageSlamCount = savageSlamCount + 1
 	self:PlaySound(1269868, "warning")
 
-	if inBeastForm and prevSavageSlam - beastFormStartTime < 17.0 then
-		local nextRemaining = 8.2 - elapsed
-		if nextRemaining > 0.3 then
-			pendingSavageSlamBarMsg = CL.count:format(rename, savageSlamCount)
-			self:CDBar(1269868, nextRemaining, pendingSavageSlamBarMsg)
+	if inBeastForm and prevSavageSlam - beastFormStartTime < 20.0 then
+		local nextSavageSlamRemainingSeconds = 7.9 - elapsed
+		if nextSavageSlamRemainingSeconds > 0.3 then
+			pendingSavageSlamBarText = CL.count:format(self:GetRename(1269868), savageSlamCount)
+			self:CDBar(1269868, nextSavageSlamRemainingSeconds, pendingSavageSlamBarText)
 		end
 	end
 end
@@ -370,26 +400,26 @@ function mod:WildForm(elapsed)
 	wildFormPending = false
 	self:CancelCallback(BEAST_FORM_END_CALLBACK_ID)
 	inBeastForm = false
-	if pendingSavageSlamBarMsg then
-		self:StopBar(pendingSavageSlamBarMsg)
-		pendingSavageSlamBarMsg = nil
+	if pendingSavageSlamBarText then
+		self:StopBar(pendingSavageSlamBarText)
+		pendingSavageSlamBarText = nil
 	end
-	if activeSavageSlamCastBarMsg then
-		self:StopCastBar(activeSavageSlamCastBarMsg)
-		activeSavageSlamCastBarMsg = nil
+	if activeSavageSlamCastBarText then
+		self:StopCastBar(activeSavageSlamCastBarText)
+		activeSavageSlamCastBarText = nil
 	end
 
-	local rename = self:GetRename(1269150)
-	self:StopBar(rename)
-	self:Message(1269150, "cyan", rename)
+	local wildFormText = self:GetRename(1269150)
+	self:StopBar(wildFormText)
+	self:Message(1269150, "cyan", wildFormText)
 	self:PlaySound(1269150, "long")
 
-	local remaining = 15 - elapsed
-	if remaining > 0.3 then
-		self:CastBar(1269150, remaining, rename)
-		local screechRename = self:GetRename(1269585)
-		self:Bar(1269585, remaining + 0.8, screechRename) -- Dreadful Screech
-		self:ScheduleCallback(STAGE2_CALLBACK_ID, remaining, function() self:Stage2() end)
+	local remainingSeconds = 15 - elapsed
+	if remainingSeconds > 0.3 then
+		self:CastBar(1269150, remainingSeconds, wildFormText)
+		local dreadfulScreechText = self:GetRename(1269585)
+		self:Bar(1269585, remainingSeconds + 0.8, dreadfulScreechText) -- Dreadful Screech
+		self:ScheduleCallback(STAGE2_CALLBACK_ID, remainingSeconds, function() self:Stage2() end)
 	else
 		self:Stage2()
 	end
@@ -404,14 +434,14 @@ function mod:Stage2()
 	self:Message("stages", "cyan", stage2Text, 1269150)
 	self:PlaySound("stages", "long")
 
-	local screechRename = self:GetRename(1269585)
-	self:Bar(1269585, 0.8, screechRename) -- Dreadful Screech
+	local dreadfulScreechText = self:GetRename(1269585)
+	self:Bar(1269585, 0.8, dreadfulScreechText) -- Dreadful Screech
 	self:ScheduleCallback(1269585, 0.8, function() self:DreadfulScreech() end)
 end
 
 function mod:DreadfulScreech()
-	local rename = self:GetRename(1269585)
-	self:StopBar(rename)
-	self:Message(1269585, "red", rename)
+	local dreadfulScreechText = self:GetRename(1269585)
+	self:StopBar(dreadfulScreechText)
+	self:Message(1269585, "red", dreadfulScreechText)
 	self:PlaySound(1269585, "alarm")
 end

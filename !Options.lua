@@ -149,11 +149,13 @@ BigWigs:AddSounds("Time-Lost Battalion", {
 BigWigs:AddColors("Sylvestris and Stormwraith", {
 	[1272758] = {"blue","red"},
 	[1272771] = {"blue","purple"},
+	["stages"] = "cyan",
 })
 
 BigWigs:AddSounds("Sylvestris and Stormwraith", {
 	[1272758] = "alert",
 	[1272771] = "warning",
+	["stages"] = "long",
 })
 
 BigWigs:AddColors("Council of Thorns", {

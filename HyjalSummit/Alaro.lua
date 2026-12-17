@@ -953,23 +953,35 @@ function mod:LucentBeam(elapsedCast, isFallback)
 			huntress.isAlive = true
 		end
 	else
-		local matchedHuntress = nil
-		local closestTimeDifference = 9999
+		local matchedAny = false
 		for i = 1, 2 do
 			local huntress = lucentBeamTrackers.huntresses[i]
-			if castStart - huntress.lastLucentBeamCastTime >= 10 then
-				local timeDifference = math.abs(castStart - huntress.nextLucentBeamTime)
-				if timeDifference < closestTimeDifference then
-					closestTimeDifference = timeDifference
-					matchedHuntress = huntress
-				end
+			if huntress.isAlive and castStart - huntress.lastLucentBeamCastTime >= 10 and math.abs(castStart - huntress.nextLucentBeamTime) < 1.5 then
+				huntress.savedLucentBeamTime = huntress.nextLucentBeamTime
+				huntress.nextLucentBeamTime = castStart + 31.55
+				huntress.lastLucentBeamCastTime = castStart
+				matchedAny = true
 			end
 		end
-		if matchedHuntress then
-			matchedHuntress.isAlive = true
-			matchedHuntress.savedLucentBeamTime = matchedHuntress.nextLucentBeamTime
-			matchedHuntress.nextLucentBeamTime = castStart + 31.55
-			matchedHuntress.lastLucentBeamCastTime = castStart
+		if not matchedAny then
+			local matchedHuntress = nil
+			local closestTimeDifference = 9999
+			for i = 1, 2 do
+				local huntress = lucentBeamTrackers.huntresses[i]
+				if castStart - huntress.lastLucentBeamCastTime >= 10 then
+					local timeDifference = math.abs(castStart - huntress.nextLucentBeamTime)
+					if timeDifference < closestTimeDifference then
+						closestTimeDifference = timeDifference
+						matchedHuntress = huntress
+					end
+				end
+			end
+			if matchedHuntress then
+				matchedHuntress.isAlive = true
+				matchedHuntress.savedLucentBeamTime = matchedHuntress.nextLucentBeamTime
+				matchedHuntress.nextLucentBeamTime = castStart + 31.55
+				matchedHuntress.lastLucentBeamCastTime = castStart
+			end
 		end
 	end
 
@@ -1024,6 +1036,9 @@ function mod:LunarRage(elapsedCast)
 			otherHuntress.savedLucentBeamTime = otherHuntress.nextLucentBeamTime
 			otherHuntress.nextLucentBeamTime = castingHuntress.nextLucentBeamTime
 			otherHuntress.lastLucentBeamCastTime = castingHuntress.lastLucentBeamCastTime
+			castingHuntress.nextLucentBeamTime = castingHuntress.savedLucentBeamTime
+			castingHuntress.lastLucentBeamCastTime = -99
+		elseif castStart - castingHuntress.lastLucentBeamCastTime < 0.95 then
 			castingHuntress.nextLucentBeamTime = castingHuntress.savedLucentBeamTime
 			castingHuntress.lastLucentBeamCastTime = -99
 		end

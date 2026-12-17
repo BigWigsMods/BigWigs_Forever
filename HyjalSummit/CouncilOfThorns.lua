@@ -21,7 +21,7 @@ for i = 1, 40 do
 end
 
 local encounterStartTime = 0
-local starsongCast = { collector = {}, handled = {}, units = {}, alerted = false }
+local starsongCast = { collector = {}, alertedByCastBarID = {}, units = {}, alerted = false }
 local lastStarsurgeEnd = 0
 local starsurgeRetrying = false
 local prevStarsurgeLanded = 0
@@ -29,12 +29,17 @@ local prevStarsurgeAlert = 0
 local maveUnits = {}
 local sendarielUnits = {}
 local otherCastCollector = {}
-local otherCastHandled = {}
-local tranquilityCastBarMsg = nil
-local tranquilityCastStart = nil
-local prevTranquilityStart = 0
-local prevTranquilityEnd = 0
-local prevTranquilityWasFallback = false
+local otherCastSpellID = {}
+local tranquilityState = {
+	castBarText = nil,
+	activeText = nil,
+	castStart = nil,
+	channelStart = nil,
+	channelUnits = {},
+	prevStart = 0,
+	prevEnd = 0,
+	prevWasFallback = false,
+}
 local prevHurricane = 0
 local prevHurricaneWasFallback = false
 local polledStarsong = { units = {}, castHandled = false }
@@ -151,7 +156,7 @@ end
 
 function mod:OnEncounterStart()
 	encounterStartTime = GetTime()
-	starsongCast = { collector = {}, handled = {}, units = {}, alerted = false }
+	starsongCast = { collector = {}, alertedByCastBarID = {}, units = {}, alerted = false }
 	lastStarsurgeEnd = 0
 	starsurgeRetrying = false
 	prevStarsurgeLanded = 0
@@ -159,12 +164,17 @@ function mod:OnEncounterStart()
 	maveUnits = {}
 	sendarielUnits = {}
 	otherCastCollector = {}
-	otherCastHandled = {}
-	tranquilityCastBarMsg = nil
-	tranquilityCastStart = nil
-	prevTranquilityStart = 0
-	prevTranquilityEnd = 0
-	prevTranquilityWasFallback = false
+	otherCastSpellID = {}
+	tranquilityState = {
+		castBarText = nil,
+		activeText = nil,
+		castStart = nil,
+		channelStart = nil,
+		channelUnits = {},
+		prevStart = 0,
+		prevEnd = 0,
+		prevWasFallback = false,
+	}
 	prevHurricane = 0
 	prevHurricaneWasFallback = false
 	polledStarsong = { units = {}, castHandled = false }
@@ -219,6 +229,8 @@ function mod:OnEncounterStart()
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 	self:RegisterEvent("UNIT_SPELLCAST_STOP")
 	self:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
+	self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START")
+	self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
 	self:RegisterEvent("UNIT_MODEL_CHANGED")
 	self:RegisterEvent("UNIT_TARGET")
 	self:RegisterEvent("PLAYER_TARGET_CHANGED")
@@ -232,7 +244,14 @@ end
 --
 
 local function isStarsurgeImmediate(castTime)
-	return starsurgeRetrying or (lastStarsurgeEnd > 0 and castTime - lastStarsurgeEnd >= 20.02)
+	if starsurgeRetrying then
+		return true
+	end
+	if lastStarsurgeEnd > 0 then
+		local timeSinceLastStarsurgeEnd = castTime - lastStarsurgeEnd
+		return timeSinceLastStarsurgeEnd >= 20.02 and timeSinceLastStarsurgeEnd <= 26.5
+	end
+	return false
 end
 
 local function getActiveStarsongUnit()
@@ -243,7 +262,7 @@ local function getActiveStarsongUnit()
 		end
 		starsongCast.units[trackedCastBarID] = nil
 		starsongCast.collector[trackedCastBarID] = nil
-		starsongCast.handled[trackedCastBarID] = nil
+		starsongCast.alertedByCastBarID[trackedCastBarID] = nil
 	end
 	starsongCast.start = nil
 	starsongCast.units = {}
@@ -254,25 +273,25 @@ end
 local function clearStarsongCastEntry(castBarID, isCancelled)
 	if not castBarID or not starsongCast.collector[castBarID] then return end
 	local castStart = starsongCast.collector[castBarID]
-	local wasAlerted = starsongCast.handled[castBarID] or starsongCast.alerted
+	local wasAlerted = starsongCast.alertedByCastBarID[castBarID] or starsongCast.alerted
 	starsongCast.collector[castBarID] = nil
-	starsongCast.handled[castBarID] = nil
+	starsongCast.alertedByCastBarID[castBarID] = nil
 	starsongCast.units[castBarID] = nil
 	if starsongCast.start == castStart then
 		if getActiveStarsongUnit() then
 			return
 		end
 		mod:CancelCallback(STARSURGE_CHECK_CALLBACK_ID)
-		if starsongCast.barMsg then
-			mod:StopCastBar(starsongCast.barMsg)
-			starsongCast.barMsg = nil
+		if starsongCast.barText then
+			mod:StopCastBar(starsongCast.barText)
+			starsongCast.barText = nil
 		end
 		if isCancelled and wasAlerted then
 			starsurgeRetrying = true
 			prevStarsurgeAlert = 0
 		end
 		starsongCast.collector = {}
-		starsongCast.handled = {}
+		starsongCast.alertedByCastBarID = {}
 		starsongCast.units = {}
 		starsongCast.start = nil
 		starsongCast.alerted = false
@@ -283,7 +302,24 @@ local function clearOtherCastEntry(castBarID)
 	if not castBarID then return end
 	mod:CancelCallback(castBarID)
 	otherCastCollector[castBarID] = nil
-	otherCastHandled[castBarID] = nil
+	otherCastSpellID[castBarID] = nil
+end
+
+local function startTranquilityChannel(channelStartTime, fallbackOffset, castBarDuration, endCallbackDelay)
+	if tranquilityState.channelStart then return end
+	if not tranquilityState.activeText then
+		mod:TranquilityCast(fallbackOffset)
+	end
+	mod:CancelCallback(1280634)
+	if tranquilityState.castBarText then
+		mod:StopCastBar(tranquilityState.castBarText)
+	end
+	tranquilityState.channelStart = channelStartTime
+	tranquilityState.castStart = nil
+	local tranquilityText = tranquilityState.activeText or CL.count:format(mod:GetRename(1280634), tranquilityCount)
+	mod:CastBar(1280634, castBarDuration, tranquilityText)
+	tranquilityState.castBarText = tranquilityText
+	mod:ScheduleCallback(1280634, endCallbackDelay, function() mod:TranquilityEnd(false, 10.5, false) end)
 end
 
 local function identifyUnknownBossCast(castTime, unit)
@@ -293,16 +329,16 @@ local function identifyUnknownBossCast(castTime, unit)
 	if sendarielUnits[unit] then
 		return 1289129
 	end
-	local tranqRecent = not prevTranquilityWasFallback and prevTranquilityStart > 0 and castTime - prevTranquilityStart < 3.0
+	local tranqRecent = not tranquilityState.prevWasFallback and tranquilityState.prevStart > 0 and castTime - tranquilityState.prevStart < 3.0
 	local hurricaneRecent = not prevHurricaneWasFallback and prevHurricane > 0 and castTime - prevHurricane < 4.0
 	local tranqExpected = not tranqRecent and (
-		(prevTranquilityEnd == 0 and castTime - encounterStartTime >= 18.0 and castTime - encounterStartTime <= 23.0)
-		or (prevTranquilityEnd > 0 and castTime - prevTranquilityEnd >= 19.0)
-		or (prevTranquilityWasFallback and castTime - prevTranquilityEnd < 10.0)
+		(tranquilityState.prevEnd == 0 and castTime - encounterStartTime >= 18.0 and castTime - encounterStartTime <= 23.0)
+		or (tranquilityState.prevEnd > 0 and castTime - tranquilityState.prevEnd >= 19.0)
+		or (tranquilityState.prevWasFallback and castTime - tranquilityState.prevEnd < 10.0)
 	)
 	local hurricaneExpected = not hurricaneRecent and (
 		(prevHurricane == 0 and castTime - encounterStartTime >= 28.0 and castTime - encounterStartTime <= 35.0)
-		or (prevHurricane > 0 and castTime - prevHurricane >= 32.0)
+		or (prevHurricane > 0 and castTime - prevHurricane >= 46.5)
 		or (prevHurricaneWasFallback and castTime - prevHurricane < 10.0)
 	)
 	if tranqExpected and not hurricaneExpected then
@@ -427,14 +463,14 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		if not castGUID then
 			if starsongCast.start and now - starsongCast.start < 4.5 then
 				starsongCast.collector[castBarID] = starsongCast.start
-				starsongCast.handled[castBarID] = starsongCast.alerted
+				starsongCast.alertedByCastBarID[castBarID] = starsongCast.alerted
 				starsongCast.units[castBarID] = unit
 			elseif polledStarsong.castStart and now - polledStarsong.castStart < 4.5 then
 				starsongCast.start = polledStarsong.castStart
 				starsongCast.alerted = polledStarsong.castHandled
 				starsongCast.units = { [castBarID] = unit }
 				starsongCast.collector = { [castBarID] = starsongCast.start }
-				starsongCast.handled = { [castBarID] = starsongCast.alerted }
+				starsongCast.alertedByCastBarID = { [castBarID] = starsongCast.alerted }
 				polledStarsong.castStart = nil
 				polledStarsong.castHandled = false
 				if not starsongCast.alerted then
@@ -447,7 +483,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 		if starsongCast.start and now - starsongCast.start < 0.8 then
 			starsongCast.collector[castBarID] = starsongCast.start
-			starsongCast.handled[castBarID] = starsongCast.alerted
+			starsongCast.alertedByCastBarID[castBarID] = starsongCast.alerted
 			starsongCast.units[castBarID] = unit
 			return
 		end
@@ -456,13 +492,13 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		starsongCast.start = now
 		starsongCast.units = { [castBarID] = unit }
 		starsongCast.alerted = false
-		starsongCast.barMsg = nil
+		starsongCast.barText = nil
 		starsongCast.collector = { [castBarID] = now }
-		starsongCast.handled = {}
+		starsongCast.alertedByCastBarID = {}
 
 		if polledStarsong.castStart and now - polledStarsong.castStart < 0.8 and polledStarsong.castHandled then
 			starsongCast.alerted = true
-			starsongCast.handled[castBarID] = true
+			starsongCast.alertedByCastBarID[castBarID] = true
 			polledStarsong.castStart = nil
 			polledStarsong.castHandled = false
 			return
@@ -472,7 +508,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 		if isStarsurgeImmediate(now) then
 			starsongCast.alerted = true
-			starsongCast.handled[castBarID] = true
+			starsongCast.alertedByCastBarID[castBarID] = true
 			self:StarsurgeCast(0, unit)
 		else
 			self:ScheduleCallback(STARSURGE_CHECK_CALLBACK_ID, 1.80, checkStarsurgeCastCallback)
@@ -484,7 +520,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 			sendarielUnits[unit] = nil
 			if castGUID then
 				otherCastCollector[castBarID] = now
-				otherCastHandled[castBarID] = true
+				otherCastSpellID[castBarID] = 0
 			end
 			return
 		end
@@ -493,10 +529,10 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		otherCastCollector[castBarID] = now
 		local spellID = identifyUnknownBossCast(now, unit)
 		if spellID == 1280634 then
-			otherCastHandled[castBarID] = 1280634
+			otherCastSpellID[castBarID] = 1280634
 			self:TranquilityCast(0)
 		elseif spellID == 1289129 then
-			otherCastHandled[castBarID] = 1289129
+			otherCastSpellID[castBarID] = 1289129
 			self:Hurricane(0)
 		else
 			self:ScheduleCallback(castBarID, 1.65, function() self:CheckUnknownBossCast(castBarID, unit) end)
@@ -509,7 +545,7 @@ function mod:CheckStarsurgeCast()
 	if not unit or starsongCast.alerted then return end
 	starsongCast.alerted = true
 	for trackedCastBarID in next, starsongCast.units do
-		starsongCast.handled[trackedCastBarID] = true
+		starsongCast.alertedByCastBarID[trackedCastBarID] = true
 	end
 	local elapsed = GetTime() - starsongCast.start
 	self:StarsurgeCast(elapsed, unit)
@@ -517,7 +553,7 @@ end
 
 function mod:CheckUnknownBossCast(castBarID, unit)
 	local castStart = otherCastCollector[castBarID]
-	if not castStart or otherCastHandled[castBarID] then return end
+	if not castStart or otherCastSpellID[castBarID] then return end
 	local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
 	if currentCastBarID ~= castBarID then
 		clearOtherCastEntry(castBarID)
@@ -525,7 +561,7 @@ function mod:CheckUnknownBossCast(castBarID, unit)
 	end
 	sendarielUnits[unit] = true
 	maveUnits[unit] = nil
-	otherCastHandled[castBarID] = 1289129
+	otherCastSpellID[castBarID] = 1289129
 	local elapsed = GetTime() - castStart
 	self:Hurricane(elapsed)
 end
@@ -535,23 +571,25 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if starsongCast.collector[castBarID] then
 		local now = GetTime()
 		local castStart = starsongCast.collector[castBarID]
-		local wasAlerted = starsongCast.handled[castBarID] or starsongCast.alerted
+		local wasAlerted = starsongCast.alertedByCastBarID[castBarID] or starsongCast.alerted
 		local castDuration = now - castStart
 		self:CancelCallback(STARSURGE_CHECK_CALLBACK_ID)
 		if castDuration < 2.2 then
-			if starsongCast.barMsg then
-				self:StopCastBar(starsongCast.barMsg)
+			if starsongCast.barText then
+				self:StopCastBar(starsongCast.barText)
 			end
 			if wasAlerted then
 				prevStarsurgeAlert = 0
+				lastStarsurgeEnd = 0
+				starsurgeRetrying = false
 			end
 		end
 		starsongCast.collector = {}
-		starsongCast.handled = {}
+		starsongCast.alertedByCastBarID = {}
 		starsongCast.units = {}
 		starsongCast.start = nil
 		starsongCast.alerted = false
-		starsongCast.barMsg = nil
+		starsongCast.barText = nil
 		if castDuration >= 2.2 then
 			self:StarsurgeLanded(unit, wasAlerted)
 		end
@@ -560,16 +598,20 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 
 	local castStart = otherCastCollector[castBarID]
 	if not castStart then return end
-	local handled = otherCastHandled[castBarID]
+	local detectedSpellID = otherCastSpellID[castBarID]
 	clearOtherCastEntry(castBarID)
-	if handled == 1280634 then
-		self:TranquilityEnd(false, 0, false)
-	elseif handled == nil then
+	if detectedSpellID == 1280634 then
+		if not tranquilityState.channelStart then
+			self:TranquilityEnd(false, 0, false)
+		end
+	elseif detectedSpellID == nil then
 		local castDuration = GetTime() - castStart
 		if castDuration >= 1.2 and castDuration < 1.8 then
 			maveUnits[unit] = true
 			sendarielUnits[unit] = nil
-			self:TranquilityEnd(false, 0, false)
+			if not tranquilityState.channelStart then
+				self:TranquilityEnd(false, 0, false)
+			end
 		elseif castDuration >= 2.2 then
 			sendarielUnits[unit] = true
 			maveUnits[unit] = nil
@@ -599,15 +641,54 @@ function mod:UNIT_SPELLCAST_INTERRUPTED(_, unit, _, _, interruptedBy, castBarID)
 	end
 end
 
+function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit, _, _, castBarID)
+	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) or UnitPowerType(unit) == 0 then return end
+	maveUnits[unit] = true
+	sendarielUnits[unit] = nil
+	tranquilityState.channelUnits[castBarID] = unit
+	if not tranquilityState.channelStart then
+		local now = GetTime()
+		startTranquilityChannel(now, 1.5, 10.0, 10.5)
+	end
+end
+
+function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, unit, _, _, interruptedBy, castBarID)
+	if not castBarID then return end
+	if tranquilityState.channelUnits[castBarID] or (interruptedBy and self:UnitLevel(unit) == -1 and UnitCanAttack("player", unit) and UnitPowerType(unit) ~= 0) then
+		tranquilityState.channelUnits[castBarID] = nil
+		if interruptedBy then
+			maveUnits[unit] = true
+			sendarielUnits[unit] = nil
+			self:TranquilityEnd(true, 0, false)
+			return
+		end
+		for trackedCastBarID, trackedUnit in next, tranquilityState.channelUnits do
+			local _, _, _, _, _, _, _, _, _, _, currentChannelCastBarID = UnitChannelInfo(trackedUnit)
+			if currentChannelCastBarID == trackedCastBarID then
+				return
+			end
+			tranquilityState.channelUnits[trackedCastBarID] = nil
+		end
+		if tranquilityState.channelStart then
+			local channelElapsed = math.min(GetTime() - tranquilityState.channelStart, 10.0)
+			if channelElapsed >= 8.0 then
+				self:TranquilityEnd(false, channelElapsed, false)
+			else
+				self:TranquilityEnd(false, 0, false)
+			end
+		end
+	end
+end
+
 function mod:PollRaidTargets()
 	local now = GetTime()
 	if starsongCast.start and getActiveStarsongUnit() then
 		polledStarsong.castStart = nil
 		polledStarsong.castHandled = false
 		if isValidPolledBoss(polledStarsong.unit, true) then
-			local _, _, _, _, _, _, _, _, _, nativeCastBarID = UnitCastingInfo(polledStarsong.unit)
-			polledStarsong.castBarID = nativeCastBarID
-			polledStarsong.ignoredCastBarID = nativeCastBarID
+			local _, _, _, _, _, _, _, _, _, directCastBarID = UnitCastingInfo(polledStarsong.unit)
+			polledStarsong.castBarID = directCastBarID
+			polledStarsong.ignoredCastBarID = directCastBarID
 		end
 	else
 		local nextUnit, swapped = pickPolledBossUnit(polledStarsong.unit, polledStarsong.units, true)
@@ -661,12 +742,17 @@ function mod:PollRaidTargets()
 					if castDuration >= 2.7 then
 						self:StarsurgeLanded(polledStarsong.unit, wasHandled)
 					elseif wasHandled then
-						if starsongCast.barMsg then
-							self:StopCastBar(starsongCast.barMsg)
-							starsongCast.barMsg = nil
+						if starsongCast.barText then
+							self:StopCastBar(starsongCast.barText)
+							starsongCast.barText = nil
 						end
-						starsurgeRetrying = true
 						prevStarsurgeAlert = 0
+						if castDuration <= 1.85 then
+							lastStarsurgeEnd = 0
+							starsurgeRetrying = false
+						else
+							starsurgeRetrying = true
+						end
 					end
 				end
 			end
@@ -679,30 +765,60 @@ function mod:PollRaidTargets()
 		polledMave.castBarID = nil
 		polledMave.tranqStart = nil
 		polledMave.ignoredCastBarID = nil
+		polledMave.channelCastBarID = nil
+		polledMave.channelStart = nil
+		polledMave.ignoredChannelCastBarID = nil
 		if nextMaveUnit then
 			local _, _, _, _, _, _, _, _, _, newCastBarID = UnitCastingInfo(nextMaveUnit)
+			local _, _, _, _, _, _, _, _, _, _, newChannelCastBarID = UnitChannelInfo(nextMaveUnit)
 			polledMave.castBarID = newCastBarID
 			polledMave.ignoredCastBarID = newCastBarID
+			polledMave.channelCastBarID = newChannelCastBarID
+			polledMave.ignoredChannelCastBarID = newChannelCastBarID
 		end
 	end
 	if polledMave.unit then
 		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(polledMave.unit)
-		if tranquilityCastStart and not polledMave.tranqStart then
+		local _, _, _, _, _, _, _, _, _, _, currentChannelCastBarID = UnitChannelInfo(polledMave.unit)
+		if (tranquilityState.castStart or tranquilityState.channelStart) and not polledMave.tranqStart and not polledMave.channelStart then
 			polledMave.ignoredCastBarID = currentCastBarID
-		elseif currentCastBarID then
-			if currentCastBarID ~= polledMave.ignoredCastBarID and currentCastBarID ~= polledMave.castBarID then
-				polledMave.castBarID = currentCastBarID
-				if UnitSpellTargetName(polledMave.unit) == nil then
-					polledMave.tranqStart = now - 0.1
-					self:TranquilityCast(0.1)
-				end
+			polledMave.ignoredChannelCastBarID = currentChannelCastBarID
+		elseif currentChannelCastBarID then
+			polledMave.castBarID = nil
+			polledMave.tranqStart = nil
+			polledMave.ignoredCastBarID = nil
+			if currentChannelCastBarID ~= polledMave.ignoredChannelCastBarID and currentChannelCastBarID ~= polledMave.channelCastBarID then
+				polledMave.channelCastBarID = currentChannelCastBarID
+				polledMave.channelStart = now - 0.1
+				startTranquilityChannel(now - 0.1, 1.6, 9.9, 10.4)
 			end
 		else
-			polledMave.ignoredCastBarID = nil
-			polledMave.castBarID = nil
-			if polledMave.tranqStart then
-				polledMave.tranqStart = nil
-				self:TranquilityEnd(false, 0.1, false)
+			polledMave.ignoredChannelCastBarID = nil
+			polledMave.channelCastBarID = nil
+			if polledMave.channelStart then
+				local channelElapsed = math.min((now - 0.1) - polledMave.channelStart, 10.0)
+				polledMave.channelStart = nil
+				if channelElapsed >= 8.0 then
+					self:TranquilityEnd(false, channelElapsed, false)
+				else
+					self:TranquilityEnd(false, 0.1, false)
+				end
+			end
+			if currentCastBarID then
+				if currentCastBarID ~= polledMave.ignoredCastBarID and currentCastBarID ~= polledMave.castBarID then
+					polledMave.castBarID = currentCastBarID
+					if UnitSpellTargetName(polledMave.unit) == nil then
+						polledMave.tranqStart = now - 0.1
+						self:TranquilityCast(0.1)
+					end
+				end
+			else
+				polledMave.ignoredCastBarID = nil
+				polledMave.castBarID = nil
+				if polledMave.tranqStart then
+					polledMave.tranqStart = nil
+					self:TranquilityEnd(false, 0.1, false)
+				end
 			end
 		end
 	end
@@ -778,10 +894,19 @@ function mod:PollRaidTargets()
 						self:Hurricane(elapsed)
 					end
 				else
+					local _, _, _, _, _, _, _, _, _, _, currentChannelCastBarID = UnitChannelInfo(scanUnit)
 					local prevStart = polledUnknownBoss.castStart[scanUnit]
 					polledUnknownBoss.castStart[scanUnit] = nil
 					polledUnknownBoss.castBarID[scanUnit] = nil
-					if prevStart then
+					if currentChannelCastBarID then
+						assignPolledBossUnit(scanUnit, true)
+						if not polledMave.unit then
+							polledMave.unit = scanUnit
+							polledMave.channelCastBarID = currentChannelCastBarID
+							polledMave.channelStart = now - 0.1
+						end
+						startTranquilityChannel(now - 0.1, 1.6, 9.9, 10.4)
+					elseif prevStart then
 						local castDuration = (now - 0.1) - prevStart
 						if castDuration >= 1.1 and castDuration < 1.8 then
 							assignPolledBossUnit(scanUnit, true)
@@ -808,7 +933,7 @@ function mod:PollRaidTargets()
 end
 
 function mod:UNIT_MODEL_CHANGED(_, unit)
-	if self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
+	if self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) or UnitIsDead(unit) then return end
 	local now = GetTime()
 	if now - prevModelChange < 0.5 then return end
 	prevModelChange = now
@@ -852,7 +977,7 @@ function mod:NAME_PLATE_UNIT_ADDED(_, unit)
 				end
 			end
 			prevTreantSpawnTime = now
-			if treantSpawnCount >= 3 and (prevForceOfNature == 0 or now - prevForceOfNature > 22) then
+			if treantSpawnCount >= 3 and (prevForceOfNature == 0 or now - prevForceOfNature > 30) then
 				self:ForceOfNature(1.5)
 			end
 		end
@@ -868,32 +993,31 @@ function mod:Hurricane(offset, isFallback)
 	prevHurricane = castTime
 	prevHurricaneWasFallback = isFallback and true or false
 
-	local rename = self:GetRename(1289129)
 	if isResync then
-		local prevMsg = CL.count:format(rename, hurricaneCount - 1)
-		local remaining = 3 - offset
-		if remaining > 0.3 then
-			self:CastBar(1289129, remaining, prevMsg)
+		local prevHurricaneText = CL.count:format(self:GetRename(1289129), hurricaneCount - 1)
+		local remainingSeconds = 3 - offset
+		if remainingSeconds > 0.3 then
+			self:CastBar(1289129, remainingSeconds, prevHurricaneText)
 		end
-		local nextText = CL.count:format(rename, hurricaneCount)
-		self:StopBar(nextText)
-		self:Bar(1289129, 34.0 - offset, nextText)
-		self:ScheduleCallback(1289129, 36.5 - offset, function() self:Hurricane(2.5, true) end)
+		local nextHurricaneText = CL.count:format(self:GetRename(1289129), hurricaneCount)
+		self:StopBar(nextHurricaneText)
+		self:Bar(1289129, {48.6 - offset, 48.6}, nextHurricaneText)
+		self:ScheduleCallback(1289129, 51.1 - offset, function() self:Hurricane(2.5, true) end)
 		return
 	end
 
-	local msg = CL.count:format(rename, hurricaneCount)
-	self:StopBar(msg)
-	self:Message(1289129, "orange", msg)
-	local remaining = 3 - offset
-	if remaining > 0.3 then
-		self:CastBar(1289129, remaining, msg)
+	local hurricaneText = CL.count:format(self:GetRename(1289129), hurricaneCount)
+	self:StopBar(hurricaneText)
+	self:Message(1289129, "orange", hurricaneText)
+	local remainingSeconds = 3 - offset
+	if remainingSeconds > 0.3 then
+		self:CastBar(1289129, remainingSeconds, hurricaneText)
 	end
 	self:PlaySound(1289129, "alarm")
 	hurricaneCount = hurricaneCount + 1
-	local nextText = CL.count:format(rename, hurricaneCount)
-	self:Bar(1289129, 34.0 - offset, nextText)
-	self:ScheduleCallback(1289129, 36.5 - offset, function() self:Hurricane(2.5, true) end)
+	local nextHurricaneText = CL.count:format(self:GetRename(1289129), hurricaneCount)
+	self:Bar(1289129, 48.6 - offset, nextHurricaneText)
+	self:ScheduleCallback(1289129, 51.1 - offset, function() self:Hurricane(2.5, true) end)
 end
 
 function mod:StarsurgeCast(elapsed, unit)
@@ -902,14 +1026,13 @@ function mod:StarsurgeCast(elapsed, unit)
 	if prevStarsurgeAlert > 0 and now - prevStarsurgeAlert < 2.5 then return end
 	prevStarsurgeAlert = now - elapsed
 
-	local rename = self:GetRename(1280472)
-	local msg = CL.count:format(rename, starsurgeCount)
-	self:StopBar(msg)
-	self:SecretTargetMessage(1280472, "red", unit, msg)
-	local remaining = 3 - elapsed
-	if remaining > 0.3 then
-		self:CastBar(1280472, remaining, msg)
-		starsongCast.barMsg = msg
+	local starsurgeText = CL.count:format(self:GetRename(1280472), starsurgeCount)
+	self:StopBar(starsurgeText)
+	self:SecretTargetMessage(1280472, "red", unit, starsurgeText)
+	local remainingSeconds = 3 - elapsed
+	if remainingSeconds > 0.3 then
+		self:CastBar(1280472, remainingSeconds, starsurgeText)
+		starsongCast.barText = starsurgeText
 	end
 	self:PlaySound(1280472, "alert")
 end
@@ -921,34 +1044,32 @@ function mod:StarsurgeLanded(unit, wasAlerted)
 	lastStarsurgeEnd = now
 	starsurgeRetrying = false
 
-	local rename = self:GetRename(1280472)
-	local msg = CL.count:format(rename, starsurgeCount)
-	self:StopBar(msg)
+	local starsurgeText = CL.count:format(self:GetRename(1280472), starsurgeCount)
+	self:StopBar(starsurgeText)
 	if not wasAlerted and (prevStarsurgeAlert == 0 or now - prevStarsurgeAlert >= 5) then
 		prevStarsurgeAlert = now
-		self:SecretTargetMessage(1280472, "red", unit, msg)
+		self:SecretTargetMessage(1280472, "red", unit, starsurgeText)
 		self:PlaySound(1280472, "alert")
 	end
 	starsurgeCount = starsurgeCount + 1
-	local nextText = CL.count:format(rename, starsurgeCount)
-	self:CDBar(1280472, {20.0, nil, 10}, nextText)
+	local nextStarsurgeText = CL.count:format(self:GetRename(1280472), starsurgeCount)
+	self:CDBar(1280472, {20.0, nil, 10}, nextStarsurgeText)
 end
 
 function mod:ForceOfNature(offset)
 	offset = offset or 0
 	local now = GetTime()
-	if prevForceOfNature > 0 and now - prevForceOfNature < 22 then return end
+	if prevForceOfNature > 0 and now - prevForceOfNature < 30 then return end
 	prevForceOfNature = now - offset
 	treantSpawnCount = 0
 	prevTreantSpawnTime = 0
 
-	local rename = self:GetRename(1281765)
-	local msg = CL.count:format(rename, forceOfNatureCount)
-	self:StopBar(msg)
-	self:Message(1281765, "yellow", msg)
+	local forceOfNatureText = CL.count:format(self:GetRename(1281765), forceOfNatureCount)
+	self:StopBar(forceOfNatureText)
+	self:Message(1281765, "yellow", forceOfNatureText)
 	forceOfNatureCount = forceOfNatureCount + 1
-	local nextText = CL.count:format(rename, forceOfNatureCount)
-	self:CDBar(1281765, {25.5 - offset, nil, 12}, nextText)
+	local nextForceOfNatureText = CL.count:format(self:GetRename(1281765), forceOfNatureCount)
+	self:CDBar(1281765, {35.1 - offset, nil, 12}, nextForceOfNatureText)
 	self:PlaySound(1281765, "info")
 end
 
@@ -956,20 +1077,20 @@ function mod:TranquilityCast(offset)
 	offset = offset or 0
 	local now = GetTime()
 	local castTime = now - offset
-	local isResync = prevTranquilityWasFallback and prevTranquilityEnd > 0 and castTime - prevTranquilityEnd < 10
-	if not isResync and prevTranquilityStart > 0 and castTime - prevTranquilityStart < 15 then return end
-	prevTranquilityStart = castTime
-	tranquilityCastStart = castTime
+	local isResync = tranquilityState.prevWasFallback and tranquilityState.prevEnd > 0 and castTime - tranquilityState.prevEnd < 10
+	if not isResync and tranquilityState.prevStart > 0 and castTime - tranquilityState.prevStart < 15 then return end
+	tranquilityState.prevStart = castTime
+	tranquilityState.castStart = castTime
 
-	local rename = self:GetRename(1280634)
 	local count = isResync and (tranquilityCount - 1) or tranquilityCount
-	local msg = CL.count:format(rename, count)
-	self:StopBar(msg)
-	self:Message(1280634, "red", msg)
-	local remaining = 1.5 - offset
-	if remaining > 0.2 then
-		self:CastBar(1280634, remaining, msg)
-		tranquilityCastBarMsg = msg
+	local tranquilityText = CL.count:format(self:GetRename(1280634), count)
+	tranquilityState.activeText = tranquilityText
+	self:StopBar(tranquilityText)
+	self:Message(1280634, "red", tranquilityText)
+	local remainingSeconds = 1.5 - offset
+	if remainingSeconds > 0.2 then
+		self:CastBar(1280634, remainingSeconds, tranquilityText)
+		tranquilityState.castBarText = tranquilityText
 	end
 	self:PlaySound(1280634, "warning")
 	self:ScheduleCallback(1280634, 2.0 - offset, function() self:TranquilityEnd(false, 0.5, false) end)
@@ -979,45 +1100,50 @@ function mod:TranquilityEnd(interrupted, offset, isFallback)
 	offset = offset or 0
 	local now = GetTime()
 	local endTime = now - offset
-	if tranquilityCastBarMsg then
-		self:StopCastBar(tranquilityCastBarMsg)
-		tranquilityCastBarMsg = nil
+	self:CancelCallback(1280634)
+	if tranquilityState.castBarText then
+		self:StopCastBar(tranquilityState.castBarText)
+		tranquilityState.castBarText = nil
 	end
-	tranquilityCastStart = nil
+	tranquilityState.activeText = nil
+	tranquilityState.castStart = nil
+	tranquilityState.channelStart = nil
+	tranquilityState.channelUnits = {}
 
-	local isResync = not isFallback and prevTranquilityWasFallback and prevTranquilityEnd > 0 and endTime - prevTranquilityEnd < 10
-	if not isResync and prevTranquilityEnd > 0 and endTime - prevTranquilityEnd < 15 then return end
-	prevTranquilityEnd = endTime
-	prevTranquilityWasFallback = isFallback and true or false
+	local isResync = not isFallback and tranquilityState.prevWasFallback and tranquilityState.prevEnd > 0 and endTime - tranquilityState.prevEnd < 10
+	if not isResync and tranquilityState.prevEnd > 0 and endTime - tranquilityState.prevEnd < 15 then return end
+	tranquilityState.prevEnd = endTime
+	tranquilityState.prevWasFallback = isFallback and true or false
 
-	local rename = self:GetRename(1280634)
 	if isResync then
 		if interrupted then
-			local prevMsg = CL.count:format(rename, tranquilityCount - 1)
-			local interruptedMsg = CL.interrupted:format(prevMsg)
-			self:Message(1280634, "red", interruptedMsg)
+			local prevTranquilityText = CL.count:format(self:GetRename(1280634), tranquilityCount - 1)
+			local interruptedTranquilityText = CL.interrupted:format(prevTranquilityText)
+			self:Message(1280634, "red", interruptedTranquilityText)
 		end
-		local nextText = CL.count:format(rename, tranquilityCount)
-		self:StopBar(nextText)
-		self:CDBar(1280634, {20.0 - offset, nil, 10}, nextText)
-		self:ScheduleCallback(1280634, 24.5 - offset, function() self:TranquilityEnd(false, 2.7, true) end)
+		local nextTranquilityText = CL.count:format(self:GetRename(1280634), tranquilityCount)
+		self:StopBar(nextTranquilityText)
+		local nextDelay = math.max(0.5, 20.0 - offset)
+		self:CDBar(1280634, {nextDelay, 20.0, 10}, nextTranquilityText)
+		self:ScheduleCallback(1280634, math.max(5.0, 24.5 - offset), function() self:TranquilityEnd(false, 2.7, true) end)
 		return
 	end
 
-	local msg = CL.count:format(rename, tranquilityCount)
-	self:StopBar(msg)
+	local tranquilityText = CL.count:format(self:GetRename(1280634), tranquilityCount)
+	self:StopBar(tranquilityText)
 	if not isFallback and interrupted then
-		local interruptedMsg = CL.interrupted:format(msg)
-		self:Message(1280634, "red", interruptedMsg)
+		local interruptedTranquilityText = CL.interrupted:format(tranquilityText)
+		self:Message(1280634, "red", interruptedTranquilityText)
 	end
 	if isFallback then
-		prevTranquilityStart = endTime - 1.0
+		tranquilityState.prevStart = endTime - 1.0
 	end
 	tranquilityCount = tranquilityCount + 1
-	local nextText = CL.count:format(rename, tranquilityCount)
+	local nextTranquilityText = CL.count:format(self:GetRename(1280634), tranquilityCount)
 	local cd = isFallback and 20.5 or 20.0
-	self:CDBar(1280634, {cd - offset, nil, 10}, nextText)
-	self:ScheduleCallback(1280634, 24.5 - offset, function() self:TranquilityEnd(false, 2.7, true) end)
+	local nextDelay = math.max(0.5, cd - offset)
+	self:CDBar(1280634, {nextDelay, cd, 10}, nextTranquilityText)
+	self:ScheduleCallback(1280634, math.max(5.0, 24.5 - offset), function() self:TranquilityEnd(false, 2.7, true) end)
 end
 
 function mod:DireCatForm(offset)
@@ -1029,14 +1155,12 @@ function mod:DireCatForm(offset)
 	self:CancelCallback(1289136)
 	self:CancelCallback(BAELIN_STUN_CALLBACK_ID)
 
-	local catRename = self:GetRename(1289136)
-	local msg = CL.count:format(catRename, direCatFormCount)
-	self:StopBar(msg)
-	self:Message(1289136, "cyan", msg)
+	local direCatFormText = CL.count:format(self:GetRename(1289136), direCatFormCount)
+	self:StopBar(direCatFormText)
+	self:Message(1289136, "cyan", direCatFormText)
 	direCatFormCount = direCatFormCount + 1
-	local bearRename = self:GetRename(1289137)
-	local nextBearText = CL.count:format(bearRename, direBearFormCount)
-	self:Bar(1289137, 30.0 - offset, nextBearText)
+	local nextDireBearFormText = CL.count:format(self:GetRename(1289137), direBearFormCount)
+	self:Bar(1289137, 30.0 - offset, nextDireBearFormText)
 	self:ScheduleCallback(1289137, 30.8 - offset, function() self:DireBearForm(0.8) end)
 
 	local ripText = CL.count:format(self:GetRename(1289141), ripCount)
@@ -1066,14 +1190,12 @@ function mod:DireBearForm(offset)
 	self:StopBar(ripText)
 	self:StopBar(tigersFuryText)
 
-	local bearRename = self:GetRename(1289137)
-	local msg = CL.count:format(bearRename, direBearFormCount)
-	self:StopBar(msg)
-	self:Message(1289137, "cyan", msg)
+	local direBearFormText = CL.count:format(self:GetRename(1289137), direBearFormCount)
+	self:StopBar(direBearFormText)
+	self:Message(1289137, "cyan", direBearFormText)
 	direBearFormCount = direBearFormCount + 1
-	local catRename = self:GetRename(1289136)
-	local nextCatText = CL.count:format(catRename, direCatFormCount)
-	self:CDBar(1289136, 40.4 - offset, nextCatText)
+	local nextDireCatFormText = CL.count:format(self:GetRename(1289136), direCatFormCount)
+	self:CDBar(1289136, 40.4 - offset, nextDireCatFormText)
 	self:ScheduleCallback(1289136, 42.0 - offset, function() self:DireCatForm(1.6) end)
 	self:ScheduleCallback(BAELIN_STUN_CALLBACK_ID, 30.6 - offset, function() self:BaelinStun(0.6) end)
 
@@ -1104,29 +1226,28 @@ function mod:EmpoweringRoar()
 	if prevEmpoweringRoar > 0 and now - prevEmpoweringRoar < 30 then return end
 	prevEmpoweringRoar = now
 
-	local rename = self:GetRename(1289145)
-	local msg = CL.count:format(rename, empoweringRoarCount)
-	self:StopBar(msg)
-	self:Message(1289145, "purple", msg)
+	local empoweringRoarText = CL.count:format(self:GetRename(1289145), empoweringRoarCount)
+	self:StopBar(empoweringRoarText)
+	self:Message(1289145, "purple", empoweringRoarText)
 	empoweringRoarCount = empoweringRoarCount + 1
-	local nextText = CL.count:format(rename, empoweringRoarCount)
-	self:Bar(1289145, 70.4, nextText)
+	local nextEmpoweringRoarText = CL.count:format(self:GetRename(1289145), empoweringRoarCount)
+	self:Bar(1289145, 70.4, nextEmpoweringRoarText)
 	self:ScheduleCallback(1289145, 70.4, function() self:EmpoweringRoar() end)
 	self:PlaySound(1289145, "long")
 end
 
 function mod:Rip()
-	local msg = CL.count:format(self:GetRename(1289141), ripCount)
-	self:StopBar(msg)
-	self:Message(1289141, "purple", msg)
+	local ripText = CL.count:format(self:GetRename(1289141), ripCount)
+	self:StopBar(ripText)
+	self:Message(1289141, "purple", ripText)
 	ripCount = ripCount + 1
 	self:PlaySound(1289141, "alert")
 end
 
 function mod:TigersFury()
-	local msg = CL.count:format(self:GetRename(1289238), tigersFuryCount)
-	self:StopBar(msg)
-	self:Message(1289238, "orange", msg)
+	local tigersFuryText = CL.count:format(self:GetRename(1289238), tigersFuryCount)
+	self:StopBar(tigersFuryText)
+	self:Message(1289238, "orange", tigersFuryText)
 	tigersFuryCount = tigersFuryCount + 1
 	self:PlaySound(1289238, "info")
 end

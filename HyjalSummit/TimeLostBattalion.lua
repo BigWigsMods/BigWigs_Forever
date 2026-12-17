@@ -13,16 +13,18 @@ mod:SetAllowWin(true)
 --
 
 local ADDS_WAVE_CALLBACK_ID = 1
-local LONG_CAST_CALLBACK_ID = 2
+local BASALTUS_CAST_CALLBACK_ID = 2
+local METAMORPHOSIS_CHECK_CALLBACK_ID = 3
 
 local castCollector = {}
-local castHandled = {}
+local castSpellIDs = {}
 local prismaticAegisCastBarIDs = {}
 local activeCastStart = nil
 local activeCastUnits = {}
-local activeCastHandled = nil
-local activeCastBarMsg = nil
+local activeCastSpellID = nil
+local activeCastBarText = nil
 local activeBoss = "vaelorian"
+local encounterStartTime = 0
 local addsCount = 1
 local felKindlingCount = 1
 local metamorphosisCount = 1
@@ -90,13 +92,14 @@ end
 
 function mod:OnEncounterStart()
 	castCollector = {}
-	castHandled = {}
+	castSpellIDs = {}
 	prismaticAegisCastBarIDs = {}
 	activeCastStart = nil
 	activeCastUnits = {}
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCastSpellID = nil
+	activeCastBarText = nil
 	activeBoss = "vaelorian"
+	encounterStartTime = GetTime()
 	addsCount = 1
 	felKindlingCount = 1
 	metamorphosisCount = 1
@@ -110,8 +113,8 @@ function mod:OnEncounterStart()
 	prevPrismaticAegis = 0
 
 	self:Bar("adds", 20, CL.count:format(self:GetRename("adds", 1), addsCount), 1289449)
-	self:CDBar(1290729, {10.6, nil, 15}, CL.count:format(self:GetRename(1290729), felKindlingCount)) -- Fel Kindling
-	self:CDBar(1291019, {30.1, nil, 10}, CL.count:format(self:GetRename(1291019), metamorphosisCount)) -- Metamorphosis
+	self:CDBar(1290729, {10.0, nil, 15}, CL.count:format(self:GetRename(1290729), felKindlingCount)) -- Fel Kindling
+	self:CDBar(1291019, {30.0, nil, 10}, CL.count:format(self:GetRename(1291019), metamorphosisCount)) -- Metamorphosis
 
 	self:ScheduleCallback(ADDS_WAVE_CALLBACK_ID, 20, function() self:AddsWave() end)
 
@@ -127,29 +130,6 @@ end
 -- Event Handlers
 --
 
-local function clearCastEntry(castBarID)
-	if not castBarID then return end
-	local castStart = castCollector[castBarID]
-	castCollector[castBarID] = nil
-	castHandled[castBarID] = nil
-	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		mod:CancelCallback(1291080)
-		mod:CancelCallback(LONG_CAST_CALLBACK_ID)
-		mod:CancelCallback(1291107)
-		for trackedCastBarID in next, activeCastUnits do
-			castCollector[trackedCastBarID] = nil
-			castHandled[trackedCastBarID] = nil
-		end
-		activeCastStart = nil
-		activeCastUnits = {}
-		activeCastHandled = nil
-		if activeCastBarMsg then
-			mod:StopCastBar(activeCastBarMsg)
-			activeCastBarMsg = nil
-		end
-	end
-end
-
 local function getActiveCastUnit()
 	for trackedCastBarID, unit in next, activeCastUnits do
 		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
@@ -158,7 +138,29 @@ local function getActiveCastUnit()
 		else
 			activeCastUnits[trackedCastBarID] = nil
 			castCollector[trackedCastBarID] = nil
-			castHandled[trackedCastBarID] = nil
+			castSpellIDs[trackedCastBarID] = nil
+		end
+	end
+end
+
+local function clearCastEntry(castBarID)
+	if not castBarID then return end
+	local castStart = castCollector[castBarID]
+	castCollector[castBarID] = nil
+	castSpellIDs[castBarID] = nil
+	activeCastUnits[castBarID] = nil
+	if castStart and activeCastStart == castStart then
+		if getActiveCastUnit() then return end
+		mod:CancelCallback(BASALTUS_CAST_CALLBACK_ID)
+		mod:CancelCallback(METAMORPHOSIS_CHECK_CALLBACK_ID)
+		castCollector = {}
+		castSpellIDs = {}
+		activeCastStart = nil
+		activeCastUnits = {}
+		activeCastSpellID = nil
+		if activeCastBarText then
+			mod:StopCastBar(activeCastBarText)
+			activeCastBarText = nil
 		end
 	end
 end
@@ -185,19 +187,19 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	if not castGUID then
 		if activeCastStart and now - activeCastStart < 4.5 then
 			castCollector[castBarID] = activeCastStart
-			castHandled[castBarID] = activeCastHandled
+			castSpellIDs[castBarID] = activeCastSpellID
 			activeCastUnits[castBarID] = unit
 		end
 		return
 	end
 
 	if activeCastStart then
-		if now - activeCastStart < 1 then
+		if now - activeCastStart < 0.8 then
 			castCollector[castBarID] = activeCastStart
-			castHandled[castBarID] = activeCastHandled
+			castSpellIDs[castBarID] = activeCastSpellID
 			activeCastUnits[castBarID] = unit
 			return
-		elseif activeCastHandled and ((prevMetamorphosis > 0 and now - prevMetamorphosis < 2.9)
+		elseif activeCastSpellID and ((prevMetamorphosis > 0 and now - prevMetamorphosis < 2.9)
 			or (prevAvalancheWave > 0 and now - prevAvalancheWave < 3.9)
 			or (prevBoulderToss > 0 and now - prevBoulderToss < 1.9)
 			or (prevFelKindling > 0 and now - prevFelKindling < 1.4)) then
@@ -205,99 +207,112 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		end
 	end
 
-	local staleCastBarID = next(activeCastUnits)
-	if staleCastBarID then
-		activeCastBarMsg = nil
-		clearCastEntry(staleCastBarID)
-	end
-
-	castCollector[castBarID] = now
+	self:CancelCallback(BASALTUS_CAST_CALLBACK_ID)
+	self:CancelCallback(METAMORPHOSIS_CHECK_CALLBACK_ID)
+	castCollector = { [castBarID] = now }
+	castSpellIDs = {}
 	activeCastStart = now
 	activeCastUnits = { [castBarID] = unit }
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCastSpellID = nil
+	activeCastBarText = nil
 
-	self:ScheduleCallback(1291080, 0.15, function() self:CheckBoulderToss() end)
-	self:ScheduleCallback(LONG_CAST_CALLBACK_ID, 2.3, function() self:CheckLongCast() end)
+	local powerType = UnitPowerType(unit)
+	if powerType == 0 then -- Vaelorian (Mana)
+		local canCastFelKindling = (prevFelKindling == 0 or now - prevFelKindling >= 40) and (prevMetamorphosis == 0 or now - prevMetamorphosis >= 32.5)
+		local canCastMetamorphosis = (prevMetamorphosis == 0 and now - encounterStartTime >= 28) or (prevMetamorphosis > 0 and now - prevMetamorphosis >= 52)
+		if canCastFelKindling and not canCastMetamorphosis then
+			castSpellIDs[castBarID] = 1290729
+			activeCastSpellID = 1290729
+			self:FelKindling(0)
+		elseif canCastMetamorphosis and not canCastFelKindling then
+			castSpellIDs[castBarID] = 1291019
+			activeCastSpellID = 1291019
+			self:Metamorphosis(0)
+		else
+			self:ScheduleCallback(METAMORPHOSIS_CHECK_CALLBACK_ID, 1.7, function() self:CheckMetamorphosisCast() end)
+		end
+	elseif powerType == 1 then -- Basaltus (Rage)
+		local canCastBoulderToss = prevBoulderToss == 0 or now - prevBoulderToss >= 14.5
+		local canCastAvalancheWave = prevAvalancheWave == 0 or now - prevAvalancheWave >= 24.5
+		if canCastBoulderToss and not canCastAvalancheWave then
+			castSpellIDs[castBarID] = 1291080
+			activeCastSpellID = 1291080
+			self:BoulderToss(0)
+		elseif canCastAvalancheWave and not canCastBoulderToss then
+			castSpellIDs[castBarID] = 1291107
+			activeCastSpellID = 1291107
+			self:AvalancheWave(0)
+		else
+			self:ScheduleCallback(BASALTUS_CAST_CALLBACK_ID, 0.15, function() self:CheckBasaltusCast() end)
+		end
+	end
 end
 
-function mod:CheckBoulderToss()
-	if not activeCastStart or activeCastHandled then return end
+function mod:CheckBasaltusCast()
+	if not activeCastStart or activeCastSpellID then return end
 	local activeUnit = getActiveCastUnit()
 	if not activeUnit then
-		self:CancelCallback(LONG_CAST_CALLBACK_ID)
-		self:CancelCallback(1291107)
+		castCollector = {}
+		castSpellIDs = {}
 		activeCastStart = nil
-		activeCastHandled = nil
 		activeCastUnits = {}
+		activeCastSpellID = nil
 		return
-	end
-	if self:UnitLevel(activeUnit) == -1 and UnitCanAttack("player", activeUnit) and not UnitExists(activeUnit .. "target") then
-		activeCastHandled = true
-		for trackedCastBarID in next, activeCastUnits do
-			castHandled[trackedCastBarID] = true
-		end
-		self:CancelCallback(LONG_CAST_CALLBACK_ID)
-		local elapsed = GetTime() - activeCastStart
-		self:BoulderToss(elapsed)
-	end
-end
-
-function mod:CheckLongCast()
-	if not activeCastStart or activeCastHandled then return end
-	if not getActiveCastUnit() then
-		self:CancelCallback(1291080)
-		self:CancelCallback(1291107)
-		activeCastStart = nil
-		activeCastHandled = nil
-		activeCastUnits = {}
-		return
-	end
-	if activeBoss == "basaltus" then
-		activeCastHandled = true
-		for trackedCastBarID in next, activeCastUnits do
-			castHandled[trackedCastBarID] = true
-		end
-		local elapsed = GetTime() - activeCastStart
-		self:AvalancheWave(elapsed)
-	elseif activeBoss == "vaelorian" and prevMetamorphosis == 0 then
-		activeCastHandled = true
-		for trackedCastBarID in next, activeCastUnits do
-			castHandled[trackedCastBarID] = true
-		end
-		local elapsed = GetTime() - activeCastStart
-		self:Metamorphosis(elapsed)
-	else
-		self:ScheduleCallback(1291107, 0.95, function() self:CheckAvalancheCast() end)
-	end
-end
-
-function mod:CheckAvalancheCast()
-	if not activeCastStart or activeCastHandled then return end
-	if not getActiveCastUnit() then
-		activeCastStart = nil
-		activeCastHandled = nil
-		activeCastUnits = {}
-		return
-	end
-	activeCastHandled = true
-	for trackedCastBarID in next, activeCastUnits do
-		castHandled[trackedCastBarID] = true
 	end
 	local elapsed = GetTime() - activeCastStart
-	self:AvalancheWave(elapsed)
+	if not UnitExists(activeUnit .. "target") then
+		activeCastSpellID = 1291080
+		for trackedCastBarID in next, activeCastUnits do
+			castSpellIDs[trackedCastBarID] = 1291080
+		end
+		self:BoulderToss(elapsed)
+	else
+		activeCastSpellID = 1291107
+		for trackedCastBarID in next, activeCastUnits do
+			castSpellIDs[trackedCastBarID] = 1291107
+		end
+		self:AvalancheWave(elapsed)
+	end
+end
+
+function mod:CheckMetamorphosisCast()
+	if not activeCastStart or activeCastSpellID then return end
+	if not getActiveCastUnit() then
+		castCollector = {}
+		castSpellIDs = {}
+		activeCastStart = nil
+		activeCastUnits = {}
+		activeCastSpellID = nil
+		return
+	end
+	activeCastSpellID = 1291019
+	for trackedCastBarID in next, activeCastUnits do
+		castSpellIDs[trackedCastBarID] = 1291019
+	end
+	local elapsed = GetTime() - activeCastStart
+	self:Metamorphosis(elapsed)
 end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 	local castStart = castCollector[castBarID]
-	local wasHandled = castHandled[castBarID]
+	local classifiedSpellID = castSpellIDs[castBarID]
 	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		activeCastBarMsg = nil
+		self:CancelCallback(BASALTUS_CAST_CALLBACK_ID)
+		self:CancelCallback(METAMORPHOSIS_CHECK_CALLBACK_ID)
+		castCollector = {}
+		castSpellIDs = {}
+		activeCastStart = nil
+		activeCastUnits = {}
+		activeCastSpellID = nil
+		activeCastBarText = nil
+	else
+		castCollector[castBarID] = nil
+		castSpellIDs[castBarID] = nil
+		activeCastUnits[castBarID] = nil
 	end
-	clearCastEntry(castBarID)
 
-	if castStart and not wasHandled then
+	if castStart and not classifiedSpellID then
 		local castDuration = GetTime() - castStart
 		if castDuration >= 3.5 then
 			self:AvalancheWave(castDuration)
@@ -337,8 +352,8 @@ function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, _, _, _, _, castBarID)
 	if now - prevPrismaticAegis < 0.5 then return end
 	prismaticAegisCastBarIDs = {}
 	if activeBoss == "astraea" then
-		local nextText = CL.count:format(self:GetRename(1291148), prismaticAegisCount)
-		self:CDBar(1291148, {30.2, nil, 15}, nextText)
+		local nextPrismaticAegisText = CL.count:format(self:GetRename(1291148), prismaticAegisCount)
+		self:CDBar(1291148, {30.0, nil, 15}, nextPrismaticAegisText)
 	end
 end
 
@@ -347,8 +362,8 @@ function mod:AddsWave()
 	self:StopBar(msg)
 	self:Message("adds", "yellow", msg, 1289449)
 	addsCount = addsCount + 1
-	local nextText = CL.count:format(self:GetRename("adds", 1), addsCount)
-	self:Bar("adds", 60, nextText, 1289449)
+	local nextAddsText = CL.count:format(self:GetRename("adds", 1), addsCount)
+	self:Bar("adds", 60, nextAddsText, 1289449)
 	self:ScheduleCallback(ADDS_WAVE_CALLBACK_ID, 60, function() self:AddsWave() end)
 	self:PlaySound("adds", "info")
 end
@@ -366,8 +381,8 @@ function mod:FelKindling(elapsed)
 	self:StopBar(msg)
 	self:Message(1290729, "yellow", msg)
 	felKindlingCount = felKindlingCount + 1
-	local nextText = CL.count:format(self:GetRename(1290729), felKindlingCount)
-	self:CDBar(1290729, {47.8 - elapsed, nil, 15}, nextText)
+	local nextFelKindlingText = CL.count:format(self:GetRename(1290729), felKindlingCount)
+	self:CDBar(1290729, {41.3 - elapsed, nil, 15}, nextFelKindlingText)
 	self:PlaySound(1290729, "alert")
 end
 
@@ -383,14 +398,16 @@ function mod:Metamorphosis(elapsed)
 	local msg = CL.count:format(self:GetRename(1291019), metamorphosisCount)
 	self:StopBar(msg)
 	self:Message(1291019, "red", msg)
-	local remaining = 3 - elapsed
-	if remaining > 0.3 then
-		self:CastBar(1291019, remaining, msg)
-		activeCastBarMsg = msg
+	local remainingCastSeconds = 3 - elapsed
+	if remainingCastSeconds > 0.3 then
+		self:CastBar(1291019, remainingCastSeconds, msg)
+		activeCastBarText = msg
 	end
 	metamorphosisCount = metamorphosisCount + 1
-	local nextText = CL.count:format(self:GetRename(1291019), metamorphosisCount)
-	self:CDBar(1291019, {54.6 - elapsed, nil, 10}, nextText)
+	local nextMetamorphosisText = CL.count:format(self:GetRename(1291019), metamorphosisCount)
+	self:CDBar(1291019, {53.4 - elapsed, nil, 10}, nextMetamorphosisText)
+	local nextFelKindlingText = CL.count:format(self:GetRename(1290729), felKindlingCount)
+	self:CDBar(1290729, {33.1 - elapsed, nil, 12}, nextFelKindlingText)
 	self:PlaySound(1291019, "long")
 end
 
@@ -406,14 +423,14 @@ function mod:BoulderToss(elapsed)
 	local msg = CL.count:format(self:GetRename(1291080), boulderTossCount)
 	self:StopBar(msg)
 	self:Message(1291080, "orange", msg)
-	local remaining = 2 - elapsed
-	if remaining > 0.3 then
-		self:CastBar(1291080, remaining, msg)
-		activeCastBarMsg = msg
+	local remainingCastSeconds = 2 - elapsed
+	if remainingCastSeconds > 0.3 then
+		self:CastBar(1291080, remainingCastSeconds, msg)
+		activeCastBarText = msg
 	end
 	boulderTossCount = boulderTossCount + 1
-	local nextText = CL.count:format(self:GetRename(1291080), boulderTossCount)
-	self:CDBar(1291080, {15.4 - elapsed, nil, 15}, nextText)
+	local nextBoulderTossText = CL.count:format(self:GetRename(1291080), boulderTossCount)
+	self:CDBar(1291080, {15.0 - elapsed, nil, 15}, nextBoulderTossText)
 	self:PlaySound(1291080, "alert")
 end
 
@@ -429,14 +446,14 @@ function mod:AvalancheWave(elapsed)
 	local msg = CL.count:format(self:GetRename(1291107), avalancheWaveCount)
 	self:StopBar(msg)
 	self:Message(1291107, "red", msg)
-	local remaining = 4 - elapsed
-	if remaining > 0.3 then
-		self:CastBar(1291107, remaining, msg)
-		activeCastBarMsg = msg
+	local remainingCastSeconds = 4 - elapsed
+	if remainingCastSeconds > 0.3 then
+		self:CastBar(1291107, remainingCastSeconds, msg)
+		activeCastBarText = msg
 	end
 	avalancheWaveCount = avalancheWaveCount + 1
-	local nextText = CL.count:format(self:GetRename(1291107), avalancheWaveCount)
-	self:CDBar(1291107, {25.1 - elapsed, nil, 15}, nextText)
+	local nextAvalancheWaveText = CL.count:format(self:GetRename(1291107), avalancheWaveCount)
+	self:CDBar(1291107, {25.1 - elapsed, nil, 15}, nextAvalancheWaveText)
 	self:PlaySound(1291107, "warning")
 end
 

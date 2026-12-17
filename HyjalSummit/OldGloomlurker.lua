@@ -221,7 +221,7 @@ local function checkBossTarget(bossUnit, wailOffset, now)
 		if now - prevGruesomeWail > 14 then
 			mod:GruesomeWail(wailOffset)
 		end
-	elseif UnitCanAttack("player", bossTarget) then
+	elseif not UnitIsFriend("player", bossTarget) then
 		now = now or GetTime()
 		if now - prevRenewingFog > 4 then
 			mod:RenewingFog()
