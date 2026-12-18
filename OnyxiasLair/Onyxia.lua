@@ -22,24 +22,24 @@ for i = 1, 40 do
 end
 
 local bossCastCollector = {}
-local bossCastHandled = {}
+local bossCastSpellIDs = {}
 local activeBossCastStart = nil
 local activeBossCastUnits = {}
-local activeBossCastHandled = nil
-local activeBossCastBarMsg = nil
+local activeBossCastSpellID = nil
+local activeBossCastBarText = nil
 local guardCastCollector = {}
-local guardCastHandled = {}
+local guardCastSpellIDs = {}
 local guardLastCastStartByUnit = {}
 local guardLastCastBarIDByUnit = {}
 local guardPrevIgniteWeaponByUnit = {}
 local guardPrevBlastNovaByUnit = {}
 local activeBlastNovaUnits = {}
-local activeGuardCastBarMsg = nil
+local activeGuardCastBarText = nil
 local activeIgniteWeaponUnits = {}
 local activeIgniteWeaponEnd = 0
 local pullTime = 0
-local blastNovaAnchored = false
-local blastNova1Resynced = false
+local hasStartedFirstBlastNovaBar = false
+local hasUpdatedFirstBlastNovaBar = false
 local flameBreathCount = 1
 local wingBuffetCount = 1
 local deepBreathCount = 1
@@ -51,21 +51,21 @@ local prevFireball = 0
 local prevDeepBreath = 0
 local prevBlastNova = 0
 local prevBlastNovaAlert = 0
-local prevBlastNovaResync = 0
+local prevBlastNovaBarUpdate = 0
 local prevIgniteWeapon = 0
 local prevIgniteWeaponBar = 0
 local prevBellowingRoar = 0
-local polledBossUnits = {}
+local availableBossUnits = {}
 local polledBossUnit = nil
 local polledBossCastBarID = nil
 local polledBossCastStart = nil
-local polledBossCastHandled = nil
+local polledBossCastSpellID = nil
 local polledBossIgnoredCastBarID = nil
-local polledGuardUnits = {}
+local availableGuardUnits = {}
 local polledGuardUnit = nil
 local polledGuardCastBarID = nil
 local polledGuardCastStart = nil
-local polledGuardCastHandled = nil
+local polledGuardCastSpellID = nil
 local polledGuardIgnoredCastBarID = nil
 local polledGuardPrevIgniteWeapon = 0
 local polledGuardPrevBlastNova = 0
@@ -131,25 +131,25 @@ end
 
 function mod:OnEncounterStart()
 	bossCastCollector = {}
-	bossCastHandled = {}
+	bossCastSpellIDs = {}
 	activeBossCastStart = nil
 	activeBossCastUnits = {}
-	activeBossCastHandled = nil
-	activeBossCastBarMsg = nil
+	activeBossCastSpellID = nil
+	activeBossCastBarText = nil
 	guardCastCollector = {}
-	guardCastHandled = {}
+	guardCastSpellIDs = {}
 	guardLastCastStartByUnit = {}
 	guardLastCastBarIDByUnit = {}
 	guardPrevIgniteWeaponByUnit = {}
 	guardPrevBlastNovaByUnit = {}
 	activeBlastNovaUnits = {}
-	activeGuardCastBarMsg = nil
+	activeGuardCastBarText = nil
 	activeIgniteWeaponUnits = {}
 	activeIgniteWeaponEnd = 0
 	local now = GetTime()
 	pullTime = now
-	blastNovaAnchored = false
-	blastNova1Resynced = false
+	hasStartedFirstBlastNovaBar = false
+	hasUpdatedFirstBlastNovaBar = false
 	flameBreathCount = 1
 	wingBuffetCount = 1
 	deepBreathCount = 1
@@ -161,32 +161,30 @@ function mod:OnEncounterStart()
 	prevDeepBreath = 0
 	prevBlastNova = 0
 	prevBlastNovaAlert = 0
-	prevBlastNovaResync = 0
+	prevBlastNovaBarUpdate = 0
 	prevIgniteWeapon = 0
 	prevIgniteWeaponBar = 0
 	prevBellowingRoar = 0
-	polledBossUnits = {}
+	availableBossUnits = {}
 	polledBossUnit = nil
 	polledBossCastBarID = nil
 	polledBossCastStart = nil
-	polledBossCastHandled = nil
+	polledBossCastSpellID = nil
 	polledBossIgnoredCastBarID = nil
-	polledGuardUnits = {}
+	availableGuardUnits = {}
 	polledGuardUnit = nil
 	polledGuardCastBarID = nil
 	polledGuardCastStart = nil
-	polledGuardCastHandled = nil
+	polledGuardCastSpellID = nil
 	polledGuardIgnoredCastBarID = nil
 	polledGuardPrevIgniteWeapon = 0
 	polledGuardPrevBlastNova = 0
 
 	self:SetStage(1)
-	local stageText = self:GetRename("stages", 1)
-	self:Message("stages", "cyan", stageText, false)
+	self:Message("stages", "cyan", self:GetRename("stages", 1), false)
 	self:PlaySound("stages", "long")
 
-	local flameBreathText = CL.count:format(self:GetRename(18435), flameBreathCount)
-	self:CDBar(18435, {10.5, nil, 10}, flameBreathText) -- Flame Breath
+	self:CDBar(18435, {10.5, nil, 10}, CL.count:format(self:GetRename(18435), flameBreathCount)) -- Flame Breath
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
@@ -209,11 +207,11 @@ local function getActiveBossCastUnit()
 		end
 		activeBossCastUnits[trackedCastBarID] = nil
 		bossCastCollector[trackedCastBarID] = nil
-		bossCastHandled[trackedCastBarID] = nil
+		bossCastSpellIDs[trackedCastBarID] = nil
 	end
 	activeBossCastStart = nil
 	activeBossCastUnits = {}
-	activeBossCastHandled = nil
+	activeBossCastSpellID = nil
 	return nil
 end
 
@@ -221,7 +219,7 @@ local function clearBossCastEntry(castBarID)
 	if not castBarID then return end
 	local castStart = bossCastCollector[castBarID]
 	bossCastCollector[castBarID] = nil
-	bossCastHandled[castBarID] = nil
+	bossCastSpellIDs[castBarID] = nil
 	local wasActive = activeBossCastUnits[castBarID] ~= nil
 	activeBossCastUnits[castBarID] = nil
 	if wasActive or (castStart and activeBossCastStart == castStart) then
@@ -229,12 +227,12 @@ local function clearBossCastEntry(castBarID)
 			return
 		end
 		mod:CancelCallback(BOSS_CAST_CALLBACK_ID)
-		if activeBossCastBarMsg then
-			mod:StopCastBar(activeBossCastBarMsg)
-			activeBossCastBarMsg = nil
+		if activeBossCastBarText then
+			mod:StopCastBar(activeBossCastBarText)
+			activeBossCastBarText = nil
 		end
 		bossCastCollector = {}
-		bossCastHandled = {}
+		bossCastSpellIDs = {}
 	end
 end
 
@@ -242,10 +240,10 @@ local function clearGuardCastEntry(castBarID)
 	if not castBarID then return end
 	mod:CancelCallback(castBarID)
 	guardCastCollector[castBarID] = nil
-	guardCastHandled[castBarID] = nil
+	guardCastSpellIDs[castBarID] = nil
 	if activeBlastNovaUnits[castBarID] then
 		activeBlastNovaUnits[castBarID] = nil
-		if activeGuardCastBarMsg then
+		if activeGuardCastBarText then
 			for trackedCastBarID, unit in next, activeBlastNovaUnits do
 				local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
 				if currentCastBarID == trackedCastBarID then
@@ -253,8 +251,8 @@ local function clearGuardCastEntry(castBarID)
 				end
 				activeBlastNovaUnits[trackedCastBarID] = nil
 			end
-			mod:StopCastBar(activeGuardCastBarMsg)
-			activeGuardCastBarMsg = nil
+			mod:StopCastBar(activeGuardCastBarText)
+			activeGuardCastBarText = nil
 		end
 	end
 end
@@ -272,21 +270,21 @@ local function pollRaidTargetsCallback()
 end
 
 local function scanRaidTargets()
-	polledBossUnits = {}
-	polledGuardUnits = {}
+	availableBossUnits = {}
+	availableGuardUnits = {}
 	local targetList, count = mod:GetTargetList()
 	for i = 44, count do
 		local scanUnit = targetList[i]
 		if UnitCanAttack("player", scanUnit) and not UnitIsDead(scanUnit) then
 			local level = mod:UnitLevel(scanUnit)
 			if level == -1 then
-				polledBossUnits[scanUnit] = true
+				availableBossUnits[scanUnit] = true
 			elseif level == 61 then
-				polledGuardUnits[scanUnit] = true
+				availableGuardUnits[scanUnit] = true
 			end
 		end
 	end
-	if next(polledBossUnits) or next(polledGuardUnits) then
+	if next(availableBossUnits) or next(availableGuardUnits) then
 		mod:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
 	else
 		mod:CancelCallback(RAID_TARGET_POLL_CALLBACK_ID)
@@ -316,7 +314,7 @@ function mod:UNIT_TARGET(_, unit)
 		polledGuardUnit = nil
 		polledGuardCastBarID = nil
 		polledGuardCastStart = nil
-		polledGuardCastHandled = nil
+		polledGuardCastSpellID = nil
 		polledGuardIgnoredCastBarID = nil
 		polledGuardPrevIgniteWeapon = 0
 		polledGuardPrevBlastNova = 0
@@ -325,24 +323,24 @@ function mod:UNIT_TARGET(_, unit)
 	if UnitCanAttack("player", targetUnit) and not UnitIsDead(targetUnit) then
 		local level = self:UnitLevel(targetUnit)
 		if level == -1 then
-			polledBossUnits[targetUnit] = true
-			polledGuardUnits[targetUnit] = nil
+			availableBossUnits[targetUnit] = true
+			availableGuardUnits[targetUnit] = nil
 			if not self:HasCallback(RAID_TARGET_POLL_CALLBACK_ID) then
 				self:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
 			end
 		elseif level == 61 then
-			polledGuardUnits[targetUnit] = true
-			polledBossUnits[targetUnit] = nil
+			availableGuardUnits[targetUnit] = true
+			availableBossUnits[targetUnit] = nil
 			if not self:HasCallback(RAID_TARGET_POLL_CALLBACK_ID) then
 				self:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
 			end
 		else
-			polledBossUnits[targetUnit] = nil
-			polledGuardUnits[targetUnit] = nil
+			availableBossUnits[targetUnit] = nil
+			availableGuardUnits[targetUnit] = nil
 		end
 	else
-		polledBossUnits[targetUnit] = nil
-		polledGuardUnits[targetUnit] = nil
+		availableBossUnits[targetUnit] = nil
+		availableGuardUnits[targetUnit] = nil
 	end
 end
 
@@ -391,19 +389,21 @@ function mod:UNIT_HEALTH(_, unit)
 	if activeIgniteWeaponUnits[unit] then
 		activeIgniteWeaponUnits[unit] = nil
 		if now < activeIgniteWeaponEnd then
-			local otherAlive = false
+			local isOtherGuardAlive = false
 			for trackedUnit in next, activeIgniteWeaponUnits do
 				if UnitCanAttack("player", trackedUnit) and self:UnitLevel(trackedUnit) == 61 and not UnitIsDead(trackedUnit) then
-					otherAlive = true
+					isOtherGuardAlive = true
 					break
 				end
 				activeIgniteWeaponUnits[trackedUnit] = nil
 			end
-			if not otherAlive then
+			if not isOtherGuardAlive then
 				activeIgniteWeaponEnd = 0
-				local igniteCastBarText = self:GetRename(1298437, 2)
-				self:StopBar(igniteCastBarText)
+				self:StopBar(self:GetRename(1298437, 2))
 			end
+		else
+			activeIgniteWeaponEnd = 0
+			activeIgniteWeaponUnits = {}
 		end
 	end
 	local targetList, count = self:GetTargetList()
@@ -414,24 +414,31 @@ function mod:UNIT_HEALTH(_, unit)
 		end
 	end
 	prevBlastNova = 0
-	local blastNovaText = CL.count:format(self:GetRename(1298428), blastNovaCount)
-	local igniteTimerText = self:GetRename(1298437, 3)
-	self:StopBar(blastNovaText)
-	self:StopBar(igniteTimerText)
+	self:StopBar(CL.count:format(self:GetRename(1298428), blastNovaCount))
+	self:StopBar(self:GetRename(1298437, 3))
 	if self:GetStage() == 3 then
 		self:UnregisterEvent("UNIT_HEALTH")
 		self:UnregisterEvent("NAME_PLATE_UNIT_REMOVED")
 		self:UnregisterEvent("PLAYER_TARGET_CHANGED")
 		self:UnregisterEvent("PLAYER_FOCUS_CHANGED")
-		polledGuardUnits = {}
+		availableGuardUnits = {}
 		polledGuardUnit = nil
 		polledGuardCastBarID = nil
 		polledGuardCastStart = nil
-		polledGuardCastHandled = nil
+		polledGuardCastSpellID = nil
 		polledGuardIgnoredCastBarID = nil
 		polledGuardPrevIgniteWeapon = 0
 		polledGuardPrevBlastNova = 0
 	end
+end
+
+function mod:UNIT_FLAGS(_, unit)
+	if not activeBossCastStart or activeBossCastSpellID or self:GetStage() ~= 2 then return end
+	if not UnitCanAttack("player", unit) or UnitIsDead(unit) or self:UnitLevel(unit) ~= -1 then return end
+	local now = GetTime()
+	if now - prevDeepBreath < 6 then return end
+	if UnitSpellTargetName(unit) or not getActiveBossCastUnit() then return end
+	self:Stage3(now - activeBossCastStart)
 end
 
 function mod:CHAT_MSG_MONSTER_EMOTE()
@@ -447,20 +454,20 @@ function mod:CHAT_MSG_MONSTER_EMOTE()
 	prevDeepBreath = now
 	self:CancelCallback(BOSS_CAST_CALLBACK_ID)
 	if activeBossCastStart then
-		activeBossCastHandled = 1297517
+		activeBossCastSpellID = 1297517
 		for trackedCastBarID in next, activeBossCastUnits do
-			bossCastHandled[trackedCastBarID] = activeBossCastHandled
+			bossCastSpellIDs[trackedCastBarID] = activeBossCastSpellID
 		end
 	end
 	if polledBossCastStart then
-		polledBossCastHandled = 1297517
+		polledBossCastSpellID = 1297517
 	end
 
-	local msg = CL.count:format(self:GetRename(1297517), deepBreathCount)
-	self:Message(1297517, "red", msg)
+	local deepBreathText = CL.count:format(self:GetRename(1297517), deepBreathCount)
+	self:Message(1297517, "red", deepBreathText)
 	local remaining = activeBossCastStart and (5.0 - (now - activeBossCastStart)) or 4.8
 	if remaining > 0.5 then
-		self:CastBar(1297517, remaining, msg)
+		self:CastBar(1297517, remaining, deepBreathText)
 	end
 	deepBreathCount = deepBreathCount + 1
 	self:PlaySound(1297517, "warning")
@@ -474,85 +481,86 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		if bossCastCollector[castBarID] then return end
 		local now = GetTime()
 		local stage = self:GetStage()
-		local maxCastDur = stage == 2 and 5.5 or 3.0
+		local maxCastDuration = stage == 2 and 5.5 or 3.0
 		if not castGUID then
-			if activeBossCastStart and now - activeBossCastStart < maxCastDur then
+			if activeBossCastStart and now - activeBossCastStart < maxCastDuration then
 				bossCastCollector[castBarID] = activeBossCastStart
-				bossCastHandled[castBarID] = activeBossCastHandled
+				bossCastSpellIDs[castBarID] = activeBossCastSpellID
 				activeBossCastUnits[castBarID] = unit
 			end
 			return
 		end
 		if activeBossCastStart and now - activeBossCastStart < 0.8 then
 			bossCastCollector[castBarID] = activeBossCastStart
-			bossCastHandled[castBarID] = activeBossCastHandled
+			bossCastSpellIDs[castBarID] = activeBossCastSpellID
 			activeBossCastUnits[castBarID] = unit
 			return
 		end
 		self:CancelCallback(BOSS_CAST_CALLBACK_ID)
 		activeBossCastStart = now
 		activeBossCastUnits = { [castBarID] = unit }
-		activeBossCastHandled = nil
-		activeBossCastBarMsg = nil
+		activeBossCastSpellID = nil
+		activeBossCastBarText = nil
 		bossCastCollector = { [castBarID] = now }
-		bossCastHandled = {}
+		bossCastSpellIDs = {}
 		polledBossCastStart = nil
-		polledBossCastHandled = nil
+		polledBossCastSpellID = nil
 
 		if stage == 1 then
 			if UnitSpellTargetName(unit) then
 				self:Stage2()
 				activeBossCastStart = now
 				activeBossCastUnits = { [castBarID] = unit }
-				activeBossCastHandled = 18392
+				activeBossCastSpellID = 18392
 				bossCastCollector = { [castBarID] = now }
-				bossCastHandled = { [castBarID] = 18392 }
-				self:AnchorStage2Guards(0)
+				bossCastSpellIDs = { [castBarID] = 18392 }
+				self:StartFirstBlastNovaBar(0)
 				if now - prevFireball >= 1.5 then
 					prevFireball = now
 					self:SecretTargetMessage(18392, "yellow", unit)
 				end
 				return
 			end
-			local wingBuffetOnCD = prevWingBuffet > 0 and now - prevWingBuffet < 16.0
-			local flameBreathOnCD = prevFlameBreath > 0 and now - prevFlameBreath < 11.8
-			if wingBuffetOnCD and not flameBreathOnCD then
-				activeBossCastHandled = 18435
-				bossCastHandled[castBarID] = 18435
+			local isWingBuffetOnCooldown = prevWingBuffet > 0 and now - prevWingBuffet < 16.0
+			local isFlameBreathOnCooldown = prevFlameBreath > 0 and now - prevFlameBreath < 11.8
+			if isWingBuffetOnCooldown and not isFlameBreathOnCooldown then
+				activeBossCastSpellID = 18435
+				bossCastSpellIDs[castBarID] = 18435
 				self:FlameBreath(0)
-			elseif flameBreathOnCD and not wingBuffetOnCD then
-				activeBossCastHandled = 18500
-				bossCastHandled[castBarID] = 18500
+			elseif isFlameBreathOnCooldown and not isWingBuffetOnCooldown then
+				activeBossCastSpellID = 18500
+				bossCastSpellIDs[castBarID] = 18500
 				self:WingBuffet(0)
 			else
 				self:ScheduleCallback(BOSS_CAST_CALLBACK_ID, 1.15, function() self:CheckStage1Cast() end)
 			end
 		elseif stage == 2 then
-			if not blastNovaAnchored then
-				self:AnchorStage2Guards(0)
+			if not hasStartedFirstBlastNovaBar then
+				self:StartFirstBlastNovaBar(0)
 			end
 			if now - prevDeepBreath >= 6 then
 				if UnitSpellTargetName(unit) then
-					activeBossCastHandled = 18392
-					bossCastHandled[castBarID] = 18392
+					activeBossCastSpellID = 18392
+					bossCastSpellIDs[castBarID] = 18392
 					if now - prevFireball >= 1.5 then
 						prevFireball = now
 						self:SecretTargetMessage(18392, "yellow", unit)
 					end
 				else
+					-- Backup if UNIT_FLAGS does not fire (e.g., off-screen polling or event arriving before cast start)
 					self:ScheduleCallback(BOSS_CAST_CALLBACK_ID, 0.45, function() self:CheckStage3Landing() end)
 				end
 			end
 		else
-			local roarOnCD = prevBellowingRoar > 0 and now - prevBellowingRoar < 11.8
-			local flameBreathOnCD = prevFlameBreath > 0 and now - prevFlameBreath < 7.0
-			if roarOnCD and not flameBreathOnCD then
-				activeBossCastHandled = 18435
-				bossCastHandled[castBarID] = 18435
+			local isBellowingRoarOnCooldown = prevBellowingRoar > 0 and now - prevBellowingRoar < 11.8
+			local isFlameBreathOnCooldown = prevFlameBreath > 0 and now - prevFlameBreath < 7.0
+			if isBellowingRoarOnCooldown and not isFlameBreathOnCooldown then
+				activeBossCastSpellID = 18435
+				bossCastSpellIDs[castBarID] = 18435
 				self:FlameBreath(0)
-			elseif flameBreathOnCD and not roarOnCD then
-				activeBossCastHandled = 22686
-				bossCastHandled[castBarID] = 22686
+			elseif isFlameBreathOnCooldown and not isBellowingRoarOnCooldown then
+				activeBossCastSpellID = 22686
+				bossCastSpellIDs[castBarID] = 22686
 				self:BellowingRoar(0)
 			else
 				self:ScheduleCallback(BOSS_CAST_CALLBACK_ID, 1.6, function() self:CheckStage3Cast() end)
@@ -571,15 +579,17 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 				guardCastCollector[castBarID] = prevStart
 				guardLastCastBarIDByUnit[unit] = castBarID
 				if prevCastBarID then
-					local prevHandled = guardCastHandled[prevCastBarID]
-					guardCastHandled[castBarID] = prevHandled
+					local prevSpellID = guardCastSpellIDs[prevCastBarID]
+					guardCastCollector[prevCastBarID] = nil
+					guardCastSpellIDs[prevCastBarID] = nil
+					guardCastSpellIDs[castBarID] = prevSpellID
 					if activeBlastNovaUnits[prevCastBarID] then
 						activeBlastNovaUnits[prevCastBarID] = nil
 						activeBlastNovaUnits[castBarID] = unit
 					end
 					local hadCheckCallback = self:HasCallback(prevCastBarID)
 					self:CancelCallback(prevCastBarID)
-					if not prevHandled and hadCheckCallback then
+					if not prevSpellID and hadCheckCallback then
 						local remaining = 2.5 - (now - prevStart)
 						if remaining > 0.05 then
 							self:ScheduleCallback(castBarID, remaining, function() self:CheckGuardBlastNova(castBarID, unit) end)
@@ -595,15 +605,15 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		guardLastCastStartByUnit[unit] = now
 		guardLastCastBarIDByUnit[unit] = castBarID
 		polledGuardCastStart = nil
-		polledGuardCastHandled = nil
+		polledGuardCastSpellID = nil
 
-		local prevIgnite = guardPrevIgniteWeaponByUnit[unit]
-		local prevNova = guardPrevBlastNovaByUnit[unit]
-		if prevIgnite and now - prevIgnite < 21.5 then
-			guardCastHandled[castBarID] = 1298428
+		local prevIgniteWeaponTime = guardPrevIgniteWeaponByUnit[unit]
+		local prevBlastNovaTime = guardPrevBlastNovaByUnit[unit]
+		if prevIgniteWeaponTime and now - prevIgniteWeaponTime < 21.5 then
+			guardCastSpellIDs[castBarID] = 1298428
 			guardPrevBlastNovaByUnit[unit] = now
 			self:BlastNova(0, castBarID, unit)
-		elseif not (prevNova and now - prevNova < 34.0) then
+		elseif not (prevBlastNovaTime and now - prevBlastNovaTime < 34.0) then
 			self:ScheduleCallback(castBarID, 2.5, function() self:CheckGuardBlastNova(castBarID, unit) end)
 		end
 	end
@@ -616,20 +626,20 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if level == -1 then
 		local castStart = bossCastCollector[castBarID]
 		if not castStart then return end
-		local handled = bossCastHandled[castBarID]
+		local castSpellID = bossCastSpellIDs[castBarID]
 		if activeBossCastUnits[castBarID] or activeBossCastStart == castStart then
 			self:CancelCallback(BOSS_CAST_CALLBACK_ID)
 			activeBossCastStart = nil
 			activeBossCastUnits = {}
-			activeBossCastHandled = nil
-			activeBossCastBarMsg = nil
+			activeBossCastSpellID = nil
+			activeBossCastBarText = nil
 			bossCastCollector = {}
-			bossCastHandled = {}
+			bossCastSpellIDs = {}
 		else
 			bossCastCollector[castBarID] = nil
-			bossCastHandled[castBarID] = nil
+			bossCastSpellIDs[castBarID] = nil
 		end
-		if handled then return end
+		if castSpellID then return end
 
 		local now = GetTime()
 		local castDuration = now - castStart
@@ -654,13 +664,13 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	elseif level == 61 then
 		local castStart = guardCastCollector[castBarID]
 		if not castStart then return end
-		local handled = guardCastHandled[castBarID]
+		local castSpellID = guardCastSpellIDs[castBarID]
 		if activeBlastNovaUnits[castBarID] then
-			activeGuardCastBarMsg = nil
+			activeGuardCastBarText = nil
 			activeBlastNovaUnits = {}
 		end
 		clearGuardCastEntry(castBarID)
-		if handled or self:GetStage() == 1 then return end
+		if castSpellID or self:GetStage() == 1 then return end
 
 		local now = GetTime()
 		local castDuration = now - castStart
@@ -685,28 +695,28 @@ function mod:UNIT_SPELLCAST_INTERRUPTED(_, _, _, _, _, castBarID)
 end
 
 function mod:CheckStage1Cast()
-	if not activeBossCastStart or activeBossCastHandled or self:GetStage() ~= 1 then return end
+	if not activeBossCastStart or activeBossCastSpellID or self:GetStage() ~= 1 then return end
 	if not getActiveBossCastUnit() then return end
 
-	activeBossCastHandled = 18435
+	activeBossCastSpellID = 18435
 	for trackedCastBarID in next, activeBossCastUnits do
-		bossCastHandled[trackedCastBarID] = activeBossCastHandled
+		bossCastSpellIDs[trackedCastBarID] = activeBossCastSpellID
 	end
 	local elapsed = GetTime() - activeBossCastStart
 	self:FlameBreath(elapsed)
 end
 
 function mod:CheckStage3Landing()
-	if not activeBossCastStart or activeBossCastHandled or self:GetStage() ~= 2 then return end
+	if not activeBossCastStart or activeBossCastSpellID or self:GetStage() ~= 2 then return end
 	local unit = getActiveBossCastUnit()
 	if not unit then return end
 
 	local now = GetTime()
 	if now - prevDeepBreath < 6 then return end
 	if UnitSpellTargetName(unit) then
-		activeBossCastHandled = 18392
+		activeBossCastSpellID = 18392
 		for trackedCastBarID in next, activeBossCastUnits do
-			bossCastHandled[trackedCastBarID] = activeBossCastHandled
+			bossCastSpellIDs[trackedCastBarID] = activeBossCastSpellID
 		end
 		if now - prevFireball >= 1.5 then
 			prevFireball = now
@@ -720,12 +730,12 @@ function mod:CheckStage3Landing()
 end
 
 function mod:CheckStage3Cast()
-	if not activeBossCastStart or activeBossCastHandled or self:GetStage() ~= 3 then return end
+	if not activeBossCastStart or activeBossCastSpellID or self:GetStage() ~= 3 then return end
 	if not getActiveBossCastUnit() then return end
 
-	activeBossCastHandled = 18435
+	activeBossCastSpellID = 18435
 	for trackedCastBarID in next, activeBossCastUnits do
-		bossCastHandled[trackedCastBarID] = activeBossCastHandled
+		bossCastSpellIDs[trackedCastBarID] = activeBossCastSpellID
 	end
 	local elapsed = GetTime() - activeBossCastStart
 	self:FlameBreath(elapsed)
@@ -733,13 +743,13 @@ end
 
 function mod:CheckGuardBlastNova(castBarID, unit)
 	local castStart = guardCastCollector[castBarID]
-	if not castStart or guardCastHandled[castBarID] or self:GetStage() == 1 then return end
+	if not castStart or guardCastSpellIDs[castBarID] or self:GetStage() == 1 then return end
 	local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
 	if currentCastBarID ~= castBarID then
 		clearGuardCastEntry(castBarID)
 		return
 	end
-	guardCastHandled[castBarID] = 1298428
+	guardCastSpellIDs[castBarID] = 1298428
 	guardPrevBlastNovaByUnit[unit] = castStart
 	local elapsed = GetTime() - castStart
 	self:BlastNova(elapsed, castBarID, unit)
@@ -754,25 +764,25 @@ function mod:PollRaidTargets()
 	-- Boss (level -1) off-screen polling for Stage 2 and Stage 3
 	if activeBossCastStart and getActiveBossCastUnit() then
 		polledBossCastStart = nil
-		polledBossCastHandled = nil
+		polledBossCastSpellID = nil
 		if polledBossUnit and UnitCanAttack("player", polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 and not UnitIsDead(polledBossUnit) then
-			local _, _, _, _, _, _, _, _, _, nativeCastBarID = UnitCastingInfo(polledBossUnit)
-			polledBossCastBarID = nativeCastBarID
-			polledBossIgnoredCastBarID = nativeCastBarID
+			local _, _, _, _, _, _, _, _, _, directCastBarID = UnitCastingInfo(polledBossUnit)
+			polledBossCastBarID = directCastBarID
+			polledBossIgnoredCastBarID = directCastBarID
 		end
 	else
-		local bossValid = polledBossUnit and UnitCanAttack("player", polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 and not UnitIsDead(polledBossUnit)
-		if not bossValid then
+		local isBossUnitValid = polledBossUnit and UnitCanAttack("player", polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 and not UnitIsDead(polledBossUnit)
+		if not isBossUnitValid then
 			if polledBossUnit then
-				polledBossUnits[polledBossUnit] = nil
+				availableBossUnits[polledBossUnit] = nil
 			end
 			local newBossUnit = nil
-			for scanUnit in next, polledBossUnits do
+			for scanUnit in next, availableBossUnits do
 				if UnitCanAttack("player", scanUnit) and self:UnitLevel(scanUnit) == -1 and not UnitIsDead(scanUnit) then
 					newBossUnit = scanUnit
 					break
 				end
-				polledBossUnits[scanUnit] = nil
+				availableBossUnits[scanUnit] = nil
 			end
 			if newBossUnit then
 				local _, _, _, _, _, _, _, _, _, newCastBarID = UnitCastingInfo(newBossUnit)
@@ -789,7 +799,7 @@ function mod:PollRaidTargets()
 				polledBossUnit = nil
 				polledBossCastBarID = nil
 				polledBossCastStart = nil
-				polledBossCastHandled = nil
+				polledBossCastSpellID = nil
 				polledBossIgnoredCastBarID = nil
 			end
 		end
@@ -802,38 +812,38 @@ function mod:PollRaidTargets()
 						local estimatedStart = now - 0.1
 						polledBossCastStart = estimatedStart
 						polledBossCastBarID = currentCastBarID
-						polledBossCastHandled = nil
+						polledBossCastSpellID = nil
 						if stage == 2 then
-							if not blastNovaAnchored then
-								self:AnchorStage2Guards(0.1)
+							if not hasStartedFirstBlastNovaBar then
+								self:StartFirstBlastNovaBar(0.1)
 							end
 							if now - prevDeepBreath >= 6 and UnitSpellTargetName(polledBossUnit) then
-								polledBossCastHandled = 18392
+								polledBossCastSpellID = 18392
 								if now - prevFireball >= 1.5 then
 									prevFireball = now
 									self:SecretTargetMessage(18392, "yellow", polledBossUnit)
 								end
 							end
 						else
-							local roarOnCD = prevBellowingRoar > 0 and estimatedStart - prevBellowingRoar < 11.8
-							local flameBreathOnCD = prevFlameBreath > 0 and estimatedStart - prevFlameBreath < 7.0
-							if roarOnCD and not flameBreathOnCD then
-								polledBossCastHandled = 18435
+							local isBellowingRoarOnCooldown = prevBellowingRoar > 0 and estimatedStart - prevBellowingRoar < 11.8
+							local isFlameBreathOnCooldown = prevFlameBreath > 0 and estimatedStart - prevFlameBreath < 7.0
+							if isBellowingRoarOnCooldown and not isFlameBreathOnCooldown then
+								polledBossCastSpellID = 18435
 								self:FlameBreath(0.1)
-							elseif flameBreathOnCD and not roarOnCD then
-								polledBossCastHandled = 22686
+							elseif isFlameBreathOnCooldown and not isBellowingRoarOnCooldown then
+								polledBossCastSpellID = 22686
 								self:BellowingRoar(0.1)
 							end
 						end
 					else
 						if currentCastBarID ~= polledBossCastBarID then
-							if stage == 2 and polledBossCastHandled ~= 1297517 and now - prevDeepBreath >= 6 and now - polledBossCastStart >= 2.6 then
+							if stage == 2 and polledBossCastSpellID ~= 1297517 and now - prevDeepBreath >= 6 and now - polledBossCastStart >= 2.8 then
 								polledBossCastStart = now - 0.1
 								polledBossCastBarID = currentCastBarID
-								polledBossCastHandled = nil
+								polledBossCastSpellID = nil
 								polledBossIgnoredCastBarID = nil
 								if UnitSpellTargetName(polledBossUnit) then
-									polledBossCastHandled = 18392
+									polledBossCastSpellID = 18392
 									if now - prevFireball >= 1.5 then
 										prevFireball = now
 										self:SecretTargetMessage(18392, "yellow", polledBossUnit)
@@ -843,12 +853,12 @@ function mod:PollRaidTargets()
 								polledBossCastBarID = currentCastBarID
 							end
 						end
-						if not polledBossCastHandled then
+						if not polledBossCastSpellID then
 							local elapsed = now - polledBossCastStart
 							if stage == 2 then
 								if now - prevDeepBreath >= 6 then
 									if UnitSpellTargetName(polledBossUnit) then
-										polledBossCastHandled = 18392
+										polledBossCastSpellID = 18392
 										if now - prevFireball >= 1.5 then
 											prevFireball = now
 											self:SecretTargetMessage(18392, "yellow", polledBossUnit)
@@ -859,7 +869,7 @@ function mod:PollRaidTargets()
 									end
 								end
 							elseif elapsed >= 1.7 then
-								polledBossCastHandled = 18435
+								polledBossCastSpellID = 18435
 								self:FlameBreath(elapsed)
 							end
 						end
@@ -870,11 +880,11 @@ function mod:PollRaidTargets()
 				if polledBossCastStart then
 					local castDuration = (now - 0.1) - polledBossCastStart
 					local elapsedFromStart = now - polledBossCastStart
-					local wasHandled = polledBossCastHandled
+					local castSpellID = polledBossCastSpellID
 					polledBossCastStart = nil
 					polledBossCastBarID = nil
-					polledBossCastHandled = nil
-					if not wasHandled then
+					polledBossCastSpellID = nil
+					if not castSpellID then
 						if stage == 2 then
 							if now - prevDeepBreath >= 6 and castDuration >= 1.0 and castDuration < 1.75 then
 								self:Stage3(elapsedFromStart)
@@ -894,7 +904,7 @@ function mod:PollRaidTargets()
 	end
 
 	-- Onyxian Lair Guard (level 61) off-screen polling for Stage 2 (and any survivors in Stage 3)
-	if next(guardCastCollector) or polledGuardUnit or next(polledGuardUnits) then
+	if next(guardCastCollector) or polledGuardUnit or next(availableGuardUnits) then
 		for trackedCastBarID, castStart in next, guardCastCollector do
 			if now - castStart > 6 then
 				clearGuardCastEntry(trackedCastBarID)
@@ -902,26 +912,26 @@ function mod:PollRaidTargets()
 		end
 		if next(guardCastCollector) then
 			polledGuardCastStart = nil
-			polledGuardCastHandled = nil
+			polledGuardCastSpellID = nil
 			if polledGuardUnit and UnitCanAttack("player", polledGuardUnit) and self:UnitLevel(polledGuardUnit) == 61 and not UnitIsDead(polledGuardUnit) then
-				local _, _, _, _, _, _, _, _, _, nativeGuardCastBarID = UnitCastingInfo(polledGuardUnit)
-				polledGuardCastBarID = nativeGuardCastBarID
-				polledGuardIgnoredCastBarID = nativeGuardCastBarID
+				local _, _, _, _, _, _, _, _, _, directGuardCastBarID = UnitCastingInfo(polledGuardUnit)
+				polledGuardCastBarID = directGuardCastBarID
+				polledGuardIgnoredCastBarID = directGuardCastBarID
 			end
 		else
-			local guardValid = polledGuardUnit and UnitCanAttack("player", polledGuardUnit) and self:UnitLevel(polledGuardUnit) == 61 and not UnitIsDead(polledGuardUnit)
-			if not guardValid then
+			local isGuardUnitValid = polledGuardUnit and UnitCanAttack("player", polledGuardUnit) and self:UnitLevel(polledGuardUnit) == 61 and not UnitIsDead(polledGuardUnit)
+			if not isGuardUnitValid then
 				if polledGuardUnit then
-					polledGuardUnits[polledGuardUnit] = nil
+					availableGuardUnits[polledGuardUnit] = nil
 				end
 				polledGuardUnit = nil
 				polledGuardCastBarID = nil
 				polledGuardCastStart = nil
-				polledGuardCastHandled = nil
+				polledGuardCastSpellID = nil
 				polledGuardIgnoredCastBarID = nil
 				polledGuardPrevIgniteWeapon = 0
 				polledGuardPrevBlastNova = 0
-				for scanUnit in next, polledGuardUnits do
+				for scanUnit in next, availableGuardUnits do
 					if UnitCanAttack("player", scanUnit) and self:UnitLevel(scanUnit) == 61 and not UnitIsDead(scanUnit) then
 						polledGuardUnit = scanUnit
 						local _, _, _, _, _, _, _, _, _, newGuardCastBarID = UnitCastingInfo(scanUnit)
@@ -929,7 +939,7 @@ function mod:PollRaidTargets()
 						polledGuardIgnoredCastBarID = newGuardCastBarID
 						break
 					end
-					polledGuardUnits[scanUnit] = nil
+					availableGuardUnits[scanUnit] = nil
 				end
 			end
 			if polledGuardUnit then
@@ -940,9 +950,9 @@ function mod:PollRaidTargets()
 							local estimatedStart = now - 0.1
 							polledGuardCastStart = estimatedStart
 							polledGuardCastBarID = currentGuardCastBarID
-							polledGuardCastHandled = nil
+							polledGuardCastSpellID = nil
 							if polledGuardPrevIgniteWeapon > 0 and estimatedStart - polledGuardPrevIgniteWeapon < 21.5 then
-								polledGuardCastHandled = 1298428
+								polledGuardCastSpellID = 1298428
 								polledGuardPrevBlastNova = estimatedStart
 								self:BlastNova(0.1, nil, polledGuardUnit)
 							end
@@ -950,10 +960,10 @@ function mod:PollRaidTargets()
 							if currentGuardCastBarID ~= polledGuardCastBarID then
 								polledGuardCastBarID = currentGuardCastBarID
 							end
-							if not polledGuardCastHandled then
+							if not polledGuardCastSpellID then
 								local elapsed = now - polledGuardCastStart
 								if elapsed >= 2.6 and not (polledGuardPrevBlastNova > 0 and polledGuardCastStart - polledGuardPrevBlastNova < 34.0) then
-									polledGuardCastHandled = 1298428
+									polledGuardCastSpellID = 1298428
 									polledGuardPrevBlastNova = polledGuardCastStart
 									self:BlastNova(elapsed, nil, polledGuardUnit)
 								end
@@ -965,11 +975,11 @@ function mod:PollRaidTargets()
 					if polledGuardCastStart then
 						local castDuration = (now - 0.1) - polledGuardCastStart
 						local elapsedFromStart = now - polledGuardCastStart
-						local wasHandled = polledGuardCastHandled
+						local castSpellID = polledGuardCastSpellID
 						polledGuardCastStart = nil
 						polledGuardCastBarID = nil
-						polledGuardCastHandled = nil
-						if not wasHandled then
+						polledGuardCastSpellID = nil
+						if not castSpellID then
 							if castDuration >= 1.5 and castDuration < 2.65 then
 								polledGuardPrevIgniteWeapon = now - elapsedFromStart
 								self:IgniteWeapon(elapsedFromStart, polledGuardUnit)
@@ -983,7 +993,7 @@ function mod:PollRaidTargets()
 			end
 		end
 	end
-	if polledBossUnit or next(polledBossUnits) or polledGuardUnit or next(polledGuardUnits) then
+	if polledBossUnit or next(availableBossUnits) or polledGuardUnit or next(availableGuardUnits) then
 		self:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
 	end
 end
@@ -994,35 +1004,34 @@ function mod:Stage2()
 
 	self:CancelCallback(STAGE2_CALLBACK_ID)
 	self:CancelCallback(BOSS_CAST_CALLBACK_ID)
-	if activeBossCastBarMsg then
-		self:StopCastBar(activeBossCastBarMsg)
-		activeBossCastBarMsg = nil
+	if activeBossCastBarText then
+		self:StopCastBar(activeBossCastBarText)
+		activeBossCastBarText = nil
 	end
 	activeBossCastStart = nil
 	activeBossCastUnits = {}
-	activeBossCastHandled = nil
+	activeBossCastSpellID = nil
 	bossCastCollector = {}
-	bossCastHandled = {}
+	bossCastSpellIDs = {}
 	polledBossUnit = nil
 	polledBossCastBarID = nil
 	polledBossCastStart = nil
-	polledBossCastHandled = nil
+	polledBossCastSpellID = nil
 	polledBossIgnoredCastBarID = nil
 	polledGuardUnit = nil
 	polledGuardCastBarID = nil
 	polledGuardCastStart = nil
-	polledGuardCastHandled = nil
+	polledGuardCastSpellID = nil
 	polledGuardIgnoredCastBarID = nil
 	polledGuardPrevIgniteWeapon = 0
 	polledGuardPrevBlastNova = 0
 
-	local flameBreathText = CL.count:format(self:GetRename(18435), flameBreathCount)
-	self:StopBar(flameBreathText)
+	self:StopBar(CL.count:format(self:GetRename(18435), flameBreathCount))
 
-	local stageText = self:GetRename("stages", 2)
-	self:Message("stages", "cyan", stageText, false)
+	self:Message("stages", "cyan", self:GetRename("stages", 2), false)
 	self:PlaySound("stages", "long")
 
+	self:RegisterEvent("UNIT_FLAGS")
 	self:RegisterEvent("UNIT_HEALTH")
 	self:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
 	self:RegisterEvent("PLAYER_TARGET_CHANGED")
@@ -1030,14 +1039,13 @@ function mod:Stage2()
 	scanRaidTargets()
 end
 
-function mod:AnchorStage2Guards(elapsedCast)
+function mod:StartFirstBlastNovaBar(elapsedCast)
 	elapsedCast = elapsedCast or 0
-	if not blastNovaAnchored and blastNovaCount == 1 then
-		blastNovaAnchored = true
-		local novaDelay = 27.9 - elapsedCast
-		if novaDelay > 0.5 then
-			local novaText = CL.count:format(self:GetRename(1298428), blastNovaCount)
-			self:CDBar(1298428, {novaDelay, nil, 5}, novaText)
+	if not hasStartedFirstBlastNovaBar and blastNovaCount == 1 then
+		hasStartedFirstBlastNovaBar = true
+		local blastNovaDelay = 27.9 - elapsedCast
+		if blastNovaDelay > 0.5 then
+			self:CDBar(1298428, {blastNovaDelay, nil, 5}, CL.count:format(self:GetRename(1298428), blastNovaCount))
 		end
 	end
 end
@@ -1048,22 +1056,23 @@ function mod:Stage3(elapsedCast)
 	self:SetStage(3)
 	self:UnregisterEvent("NAME_PLATE_UNIT_ADDED")
 	self:UnregisterEvent("CHAT_MSG_MONSTER_EMOTE")
+	self:UnregisterEvent("UNIT_FLAGS")
 
 	self:CancelCallback(STAGE2_CALLBACK_ID)
 	self:CancelCallback(BOSS_CAST_CALLBACK_ID)
-	if activeBossCastBarMsg then
-		self:StopCastBar(activeBossCastBarMsg)
-		activeBossCastBarMsg = nil
+	if activeBossCastBarText then
+		self:StopCastBar(activeBossCastBarText)
+		activeBossCastBarText = nil
 	end
 	activeBossCastStart = nil
 	activeBossCastUnits = {}
-	activeBossCastHandled = nil
+	activeBossCastSpellID = nil
 	bossCastCollector = {}
-	bossCastHandled = {}
+	bossCastSpellIDs = {}
 	polledBossUnit = nil
 	polledBossCastBarID = nil
 	polledBossCastStart = nil
-	polledBossCastHandled = nil
+	polledBossCastSpellID = nil
 	polledBossIgnoredCastBarID = nil
 
 	local hasLivingGuard = next(guardCastCollector) ~= nil
@@ -1086,44 +1095,39 @@ function mod:Stage3(elapsedCast)
 			self:CancelCallback(castBarID)
 		end
 		guardCastCollector = {}
-		guardCastHandled = {}
+		guardCastSpellIDs = {}
 		guardLastCastStartByUnit = {}
 		guardLastCastBarIDByUnit = {}
 		guardPrevIgniteWeaponByUnit = {}
 		guardPrevBlastNovaByUnit = {}
-		if activeGuardCastBarMsg then
-			self:StopCastBar(activeGuardCastBarMsg)
-			activeGuardCastBarMsg = nil
+		if activeGuardCastBarText then
+			self:StopCastBar(activeGuardCastBarText)
+			activeGuardCastBarText = nil
 		end
-		if activeIgniteWeaponEnd > 0 then
-			local igniteCastBarText = self:GetRename(1298437, 2)
-			self:StopBar(igniteCastBarText)
+		if GetTime() < activeIgniteWeaponEnd then
+			self:StopBar(self:GetRename(1298437, 2))
 		end
 		activeBlastNovaUnits = {}
 		activeIgniteWeaponUnits = {}
 		activeIgniteWeaponEnd = 0
-		polledGuardUnits = {}
+		availableGuardUnits = {}
 		polledGuardUnit = nil
 		polledGuardCastBarID = nil
 		polledGuardCastStart = nil
-		polledGuardCastHandled = nil
+		polledGuardCastSpellID = nil
 		polledGuardIgnoredCastBarID = nil
 		polledGuardPrevIgniteWeapon = 0
 		polledGuardPrevBlastNova = 0
 
-		local blastNovaText = CL.count:format(self:GetRename(1298428), blastNovaCount)
-		local igniteTimerText = self:GetRename(1298437, 3)
-		self:StopBar(blastNovaText)
-		self:StopBar(igniteTimerText)
+		self:StopBar(CL.count:format(self:GetRename(1298428), blastNovaCount))
+		self:StopBar(self:GetRename(1298437, 3))
 	end
 
-	local stage1FlameBreathText = CL.count:format(self:GetRename(18435), flameBreathCount)
-	self:StopBar(stage1FlameBreathText)
+	self:StopBar(CL.count:format(self:GetRename(18435), flameBreathCount))
 
 	prevFlameBreath = 0
 
-	local stageText = self:GetRename("stages", 3)
-	self:Message("stages", "cyan", stageText, false)
+	self:Message("stages", "cyan", self:GetRename("stages", 3), false)
 	self:PlaySound("stages", "long")
 
 	self:BellowingRoar(elapsedCast)
@@ -1144,19 +1148,18 @@ function mod:FlameBreath(elapsedCast)
 	end
 	local isStage1 = self:GetStage() == 1
 
-	local msg = CL.count:format(self:GetRename(18435), flameBreathCount)
+	local flameBreathText = CL.count:format(self:GetRename(18435), flameBreathCount)
 	if isStage1 then
-		self:StopBar(msg)
+		self:StopBar(flameBreathText)
 	end
-	self:Message(18435, "orange", msg)
+	self:Message(18435, "orange", flameBreathText)
 	if elapsedCast < 1.5 then
-		activeBossCastBarMsg = msg
-		self:CastBar(18435, 2.0 - elapsedCast, msg)
+		activeBossCastBarText = flameBreathText
+		self:CastBar(18435, 2.0 - elapsedCast, flameBreathText)
 	end
 	flameBreathCount = flameBreathCount + 1
 	if isStage1 then
-		local nextText = CL.count:format(self:GetRename(18435), flameBreathCount)
-		self:CDBar(18435, {12.1 - elapsedCast, nil, 10}, nextText)
+		self:CDBar(18435, {12.1 - elapsedCast, nil, 10}, CL.count:format(self:GetRename(18435), flameBreathCount))
 	end
 	self:PlaySound(18435, "alert")
 end
@@ -1167,8 +1170,7 @@ function mod:WingBuffet(elapsedCast)
 	if now - prevWingBuffet < 5 then return end
 	prevWingBuffet = now - elapsedCast
 
-	local msg = CL.count:format(self:GetRename(18500), wingBuffetCount)
-	self:Message(18500, "purple", msg)
+	self:Message(18500, "purple", CL.count:format(self:GetRename(18500), wingBuffetCount))
 	wingBuffetCount = wingBuffetCount + 1
 	self:PlaySound(18500, "info")
 end
@@ -1179,33 +1181,30 @@ function mod:BlastNova(elapsedCast, castBarID, unit)
 	local castStart = now - elapsedCast
 	if prevBlastNova == 0 or castStart - prevBlastNova >= 20 then
 		prevBlastNova = castStart
-		blastNovaAnchored = true
-		blastNova1Resynced = true
+		hasStartedFirstBlastNovaBar = true
+		hasUpdatedFirstBlastNovaBar = true
 
-		local msg = CL.count:format(self:GetRename(1298428), blastNovaCount)
-		local igniteTimerText = self:GetRename(1298437, 3)
-		self:StopBar(msg)
-		self:StopBar(igniteTimerText)
+		self:StopBar(CL.count:format(self:GetRename(1298428), blastNovaCount))
+		self:StopBar(self:GetRename(1298437, 3))
 		local nextDelay = blastNovaCount == 1 and 41.3 or 35.2
 		blastNovaCount = blastNovaCount + 1
-		local nextText = CL.count:format(self:GetRename(1298428), blastNovaCount)
-		self:CDBar(1298428, {nextDelay - elapsedCast, nil, 15}, nextText)
+		self:CDBar(1298428, {nextDelay - elapsedCast, nil, 15}, CL.count:format(self:GetRename(1298428), blastNovaCount))
 	end
 	if unit and (unit == "target" or self:UnitWithinRange(unit, 20)) then
 		if prevBlastNovaAlert == 0 or castStart - prevBlastNovaAlert >= 1.0 then
 			prevBlastNovaAlert = castStart
-			local msg = CL.count:format(self:GetRename(1298428), blastNovaCount - 1)
-			self:Message(1298428, "red", msg)
+			local blastNovaText = CL.count:format(self:GetRename(1298428), blastNovaCount - 1)
+			self:Message(1298428, "red", blastNovaText)
 			if elapsedCast < 4.5 then
-				if activeGuardCastBarMsg then
-					self:StopCastBar(activeGuardCastBarMsg)
+				if activeGuardCastBarText then
+					self:StopCastBar(activeGuardCastBarText)
 				end
-				activeGuardCastBarMsg = msg
+				activeGuardCastBarText = blastNovaText
 				activeBlastNovaUnits = castBarID and { [castBarID] = unit } or {}
-				self:CastBar(1298428, 5.0 - elapsedCast, msg)
+				self:CastBar(1298428, 5.0 - elapsedCast, blastNovaText)
 			end
 			self:PlaySound(1298428, "alarm")
-		elseif castBarID and activeGuardCastBarMsg then
+		elseif castBarID and activeGuardCastBarText then
 			activeBlastNovaUnits[castBarID] = unit
 		end
 	end
@@ -1215,25 +1214,21 @@ function mod:IgniteWeapon(elapsedCast, unit)
 	elapsedCast = elapsedCast or 0
 	local now = GetTime()
 	local castStart = now - elapsedCast
-	if not blastNova1Resynced and prevBlastNova == 0 then
-		local maxTime = blastNovaAnchored and 27.9 or nil
-		blastNovaAnchored = true
-		blastNova1Resynced = true
-		local novaText = CL.count:format(self:GetRename(1298428), blastNovaCount)
-		self:CDBar(1298428, {19.4 - elapsedCast, maxTime, 5}, novaText)
+	if not hasUpdatedFirstBlastNovaBar and prevBlastNova == 0 then
+		local maxTime = hasStartedFirstBlastNovaBar and 27.9 or nil
+		hasStartedFirstBlastNovaBar = true
+		hasUpdatedFirstBlastNovaBar = true
+		self:CDBar(1298428, {19.4 - elapsedCast, maxTime, 5}, CL.count:format(self:GetRename(1298428), blastNovaCount))
 	elseif prevBlastNova > 0 then
 		local sinceBlastNova = castStart - prevBlastNova
-		if sinceBlastNova >= 24 and now - prevBlastNovaResync >= 10 then
-			prevBlastNovaResync = now
-			local igniteTimerText = self:GetRename(1298437, 3)
-			self:StopBar(igniteTimerText)
-			local novaText = CL.count:format(self:GetRename(1298428), blastNovaCount)
+		if sinceBlastNova >= 24 and now - prevBlastNovaBarUpdate >= 10 then
+			prevBlastNovaBarUpdate = now
+			self:StopBar(self:GetRename(1298437, 3))
 			local maxTime = blastNovaCount == 2 and 41.3 or 46.1
-			self:CDBar(1298428, {10.9 - elapsedCast, maxTime, 5}, novaText)
+			self:CDBar(1298428, {10.9 - elapsedCast, maxTime, 5}, CL.count:format(self:GetRename(1298428), blastNovaCount))
 		elseif blastNovaCount >= 3 and sinceBlastNova >= 9.5 and sinceBlastNova < 24 and now - prevIgniteWeaponBar >= 10 then
 			prevIgniteWeaponBar = now
-			local igniteTimerText = self:GetRename(1298437, 3)
-			self:CDBar(1298437, {23.1 - elapsedCast, nil, 5}, igniteTimerText)
+			self:CDBar(1298437, {23.1 - elapsedCast, nil, 5}, self:GetRename(1298437, 3))
 		end
 	end
 	if not unit or (unit ~= "target" and not self:UnitWithinRange(unit, 20)) then return end
@@ -1251,8 +1246,7 @@ function mod:IgniteWeapon(elapsedCast, unit)
 	end
 	activeIgniteWeaponEnd = now + 10
 
-	local igniteMsg = self:GetRename(1298437, 1)
-	self:Message(1298437, "yellow", igniteMsg)
+	self:Message(1298437, "yellow", self:GetRename(1298437, 1))
 	self:CastBar(1298437, 10, 2)
 	self:PlaySound(1298437, "info")
 end
@@ -1270,11 +1264,11 @@ function mod:BellowingRoar(elapsedCast)
 		end
 	end
 
-	local msg = CL.count:format(self:GetRename(22686), bellowingRoarCount)
-	self:Message(22686, "yellow", msg)
+	local bellowingRoarText = CL.count:format(self:GetRename(22686), bellowingRoarCount)
+	self:Message(22686, "yellow", bellowingRoarText)
 	if elapsedCast < 1.2 then
-		activeBossCastBarMsg = msg
-		self:CastBar(22686, 1.5 - elapsedCast, msg)
+		activeBossCastBarText = bellowingRoarText
+		self:CastBar(22686, 1.5 - elapsedCast, bellowingRoarText)
 	end
 	bellowingRoarCount = bellowingRoarCount + 1
 	self:PlaySound(22686, "info")
