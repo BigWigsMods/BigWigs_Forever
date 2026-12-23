@@ -36,7 +36,7 @@
 ## X-Curse-Project-ID: 1863778
 ## X-Wago-ID: 56nbJa69
 ## X-BigWigs-LoadOn-InstanceId: 249, 2981, 3052
-## X-BigWigs-Minimum: 431
+## X-BigWigs-Minimum: 432
 
 !Locales\[TextLocale].lua [AllowLoadTextLocale deDE, esES, esMX, frFR, itIT, koKR, ptBR, ruRU, zhCN, zhTW]
 
