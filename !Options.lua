@@ -105,7 +105,7 @@ BigWigs:AddColors("Tracker Stillwind", {
 	[1288908] = "purple",
 	[1288961] = "yellow",
 	[1288972] = "red",
-	["berserk"] = {"orange","red","yellow"},
+	["berserk"] = {"orange","red"},
 	["stages"] = "cyan",
 })
 
@@ -201,14 +201,21 @@ BigWigs:AddSounds("Nythus the Dreambound", {
 BigWigs:AddColors("The Wild King", {
 	[1269150] = "cyan",
 	[1269585] = "red",
+	[1269767] = "yellow",
 	[1269868] = "red",
+	[1327369] = {"blue","orange"},
+	["beast_form"] = "cyan",
+	["human_form"] = "cyan",
 	["stages"] = "cyan",
 })
 
 BigWigs:AddSounds("The Wild King", {
 	[1269150] = "long",
 	[1269585] = "alarm",
+	[1269767] = "alert",
 	[1269868] = "warning",
+	["beast_form"] = "info",
+	["human_form"] = "info",
 	["stages"] = "long",
 })
 
@@ -289,7 +296,7 @@ BigWigs:AddColors("Well of Sorrow", {
 	[1293400] = "yellow",
 	[1293569] = "orange",
 	[1311134] = "red",
-	["berserk"] = {"orange","red","yellow"},
+	["berserk"] = {"orange","red"},
 })
 
 BigWigs:AddSounds("Well of Sorrow", {
@@ -325,6 +332,7 @@ BigWigs:AddColors("Sonya Darkhallow", {
 	[1292836] = "cyan",
 	[1292989] = "cyan",
 	[1305053] = "orange",
+	["berserk"] = {"orange","red"},
 })
 
 BigWigs:AddSounds("Sonya Darkhallow", {
@@ -335,18 +343,26 @@ BigWigs:AddSounds("Sonya Darkhallow", {
 	[1292836] = "long",
 	[1292989] = "long",
 	[1305053] = "warning",
+	["berserk"] = "alarm",
 })
 
 BigWigs:AddColors("Umbrinoth", {
 	[1295719] = "orange",
 	[1295903] = {"blue","purple"},
+	[1295981] = "cyan",
 	[1295983] = "red",
 	[1295984] = "cyan",
+	[1296425] = "red",
+	[1308537] = "red",
+	["berserk"] = {"orange","red"},
 })
 
 BigWigs:AddSounds("Umbrinoth", {
 	[1295719] = "alert",
 	[1295903] = "warning",
+	[1295981] = "long",
 	[1295983] = "alarm",
 	[1295984] = "long",
+	[1296425] = "alarm",
+	["berserk"] = "alarm",
 })

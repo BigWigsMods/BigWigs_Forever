@@ -1,55 +1,59 @@
 -- Hyjal Summit
 
 BigWigsAPI.SetBossModuleLocale("Bandalar, Summit Guardian", {
-	--bossName = "Bandalar, Summit Guardian",
+	bossName = "Бандалар Страж Пика",
 })
 
 BigWigsAPI.SetBossModuleLocale("Old Gloomlurker", {
-	--bossName = "Old Gloomlurker",
+	bossName = "Старый мглистый скрытень",
 })
 
 BigWigsAPI.SetBossModuleLocale("Gharalis the Abyssal", {
-	--bossName = "Gharalis the Abyssal",
+	bossName = "Гаралис Пучинный",
 })
 
 BigWigsAPI.SetBossModuleLocale("Kathris the Haunted", {
-	--bossName = "Kathris the Haunted",
+	bossName = "Катрис Одержимая",
 })
 
 BigWigsAPI.SetBossModuleLocale("Priestess of the Eclipse", {
-	--bossName = "Priestess of the Eclipse",
+	bossName = "Жрица Затмения",
 })
 
 BigWigsAPI.SetBossModuleLocale("The Restoration of Ala'ro", {
-	--bossName = "The Restoration of Ala'ro",
+	bossName = "Восстановление Ала'ро",
 })
 
 BigWigsAPI.SetBossModuleLocale("Tracker Stillwind", {
-	--bossName = "Tracker Stillwind",
+	bossName = "Следопыт Штиль",
 })
 
 BigWigsAPI.SetBossModuleLocale("Ancient of Decay", {
-	--bossName = "Ancient of Decay",
+	bossName = "Древо Гниения",
 })
 
 BigWigsAPI.SetBossModuleLocale("Time-Lost Battalion", {
-	--bossName = "Time-Lost Battalion",
+	bossName = "Затерянный во времени батальон",
 })
 
 BigWigsAPI.SetBossModuleLocale("Sylvestris and Stormwraith", {
-	--bossName = "Sylvestris and Stormwraith",
+	bossName = "Сильвестра и Гиблошторм",
 })
 
 BigWigsAPI.SetBossModuleLocale("Council of Thorns", {
-	--bossName = "Council of Thorns",
+	bossName = "Совет Шипов",
 })
 
 BigWigsAPI.SetBossModuleLocale("Nythus the Dreambound", {
-	--bossName = "Nythus the Dreambound",
+	bossName = "Нифий Грань Сна",
 })
 
 BigWigsAPI.SetBossModuleLocale("The Wild King", {
-	--bossName = "The Wild King",
+	bossName = "Дикий Король",
+	--human_form = "Human Form",
+	--human_form_desc = "Warn when the Wild King is in Human Form and show a timer until the next Human Form.",
+	--beast_form = "Beast Form",
+	--beast_form_desc = "Warn when the Wild King enters a Beast Form and show a timer until the next Beast Form.",
 })
 
 -- Onyxia's Lair
@@ -62,37 +66,42 @@ BigWigsAPI.SetBossModuleLocale("Onyxia", {
 -- The Barrow Deeps
 
 BigWigsAPI.SetBossModuleLocale("Chillhowl", {
-	--bossName = "Chillhowl",
+	bossName = "Хладовой",
 })
 
 BigWigsAPI.SetBossModuleLocale("Khalith the Dreadspinner", {
-	--bossName = "Khalith the Dreadspinner",
+	bossName = "Кхалит Ткачиха Ужаса",
 })
 
 BigWigsAPI.SetBossModuleLocale("Amethrax", {
-	--bossName = "Amethrax",
+	bossName = "Аметракс",
 })
 
 BigWigsAPI.SetBossModuleLocale("Elder Tangleclaw", {
-	--bossName = "Elder Tangleclaw",
+	bossName = "Старейшина Чащекоготь",
 })
 
 BigWigsAPI.SetBossModuleLocale("Well of Sorrow", {
-	--bossName = "Well of Sorrow",
+	bossName = "Купель скорби",
 })
 
 BigWigsAPI.SetBossModuleLocale("Ravus and Darlissa", {
-	--bossName = "Ravus and Darlissa",
+	bossName = "Равий и Дарлисса",
 })
 
 BigWigsAPI.SetBossModuleLocale("Del'lynar Songwood", {
-	--bossName = "Del'lynar Songwood",
+	bossName = "Дел'линар Лесная Песнь",
 })
 
 BigWigsAPI.SetBossModuleLocale("Sonya Darkhallow", {
-	--bossName = "Sonya Darkhallow",
+	bossName = "Соня Священная Тьма",
 })
 
 BigWigsAPI.SetBossModuleLocale("Umbrinoth", {
-	--bossName = "Umbrinoth",
+	bossName = "Мраконот",
+	fel_imps = "Бесы Скверны",
+	enraged_felguard = "Разъяренный страж Скверны",
+	felhunters = "Охотники Скверны",
+	--run_away_from_boss = "Run away from boss",
+	["1308537_desc"] = "Show a message when you defeat this boss to run away from the boss.\n\nСмерть Властителя преисподней приводит к разрыву в Круговерти Пустоты, который выбрасывает энергию, наносящую противникам в радиусе 15 м 3907 ед. урона от огня.",
 })

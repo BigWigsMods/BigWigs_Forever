@@ -17,9 +17,11 @@ local TRANSITION_CALLBACK_ID = 1
 
 local castCollector = {}
 local castSpellIDs = {}
-local activeCastStart = nil
-local activeCastUnits = {}
-local activeCastSpellID = nil
+local activeCast = {
+	start = nil,
+	units = {},
+	spellID = nil,
+}
 local activeCastBarText = nil
 local stageStartTime = 0
 local pullTime = 0
@@ -59,7 +61,7 @@ mod:SetRenames({
 mod:SetAuraData({
 	{1305867, soundOnApplied = "none", tip = CL.debuffDotAfterCastNote:format(mod:SpellName(1305867))}, -- Geode Pulse
 	{1306262, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Unstable Amethyst
-	{1303673, soundOnApplied = "warning", soundOnAppliedDose = "warning", tip = CL.debuffHitByCastNote:format(mod:SpellName(1322304))}, -- Jagged Wounds
+	{1303673, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff, tip = CL.debuffHitByCastNote:format(mod:SpellName(1322304))}, -- Jagged Wounds
 })
 
 function mod:GetOptions()
@@ -83,9 +85,7 @@ end
 function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
-	activeCastStart = nil
-	activeCastUnits = {}
-	activeCastSpellID = nil
+	activeCast = { units = {} }
 	activeCastBarText = nil
 	geodePulseCount = 1
 	crystalBreakerCount = 1
@@ -100,7 +100,7 @@ function mod:OnEncounterStart()
 	pullTime = stageStartTime
 	self:SetStage(1)
 
-	self:CDBar(1305867, 5.5, CL.count:format(self:GetRename(1305867), geodePulseCount)) -- Geode Pulse
+	self:CDBar(1305867, 5.0, CL.count:format(self:GetRename(1305867), geodePulseCount)) -- Geode Pulse
 	self:CDBar(1304518, 30.0, CL.count:format(self:GetRename(1304518), amethystAttunementCount)) -- Amethyst Attunement
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
@@ -115,12 +115,11 @@ end
 --
 
 local function getActiveCastUnit()
-	for trackedCastBarID, unit in next, activeCastUnits do
-		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
-		if currentCastBarID == trackedCastBarID then
+	for trackedCastBarID, unit in next, activeCast.units do
+		if mod:UnitCastBarID(unit) == trackedCastBarID then
 			return unit
 		else
-			activeCastUnits[trackedCastBarID] = nil
+			activeCast.units[trackedCastBarID] = nil
 			castCollector[trackedCastBarID] = nil
 			castSpellIDs[trackedCastBarID] = nil
 		end
@@ -132,13 +131,11 @@ local function clearCastEntry(castBarID)
 	local castStart = castCollector[castBarID]
 	castCollector[castBarID] = nil
 	castSpellIDs[castBarID] = nil
-	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		activeCastUnits[castBarID] = nil
+	if activeCast.units[castBarID] or (castStart and activeCast.start == castStart) then
+		activeCast.units[castBarID] = nil
 		if getActiveCastUnit() then return end
 		mod:CancelCallback(TRANSITION_CALLBACK_ID)
-		activeCastStart = nil
-		activeCastUnits = {}
-		activeCastSpellID = nil
+		activeCast = { units = {} }
 		if activeCastBarText then
 			mod:StopCastBar(activeCastBarText)
 			activeCastBarText = nil
@@ -151,37 +148,35 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	local now = GetTime()
 	if not castGUID then
-		if activeCastStart and now - activeCastStart < 3.5 then
-			castCollector[castBarID] = activeCastStart
-			castSpellIDs[castBarID] = activeCastSpellID
-			activeCastUnits[castBarID] = unit
+		if activeCast.start and now - activeCast.start < 3.5 then
+			castCollector[castBarID] = activeCast.start
+			castSpellIDs[castBarID] = activeCast.spellID
+			activeCast.units[castBarID] = unit
 		end
 		return
 	end
 
-	if activeCastStart and now - activeCastStart < 0.8 then
-		castCollector[castBarID] = activeCastStart
-		castSpellIDs[castBarID] = activeCastSpellID
-		activeCastUnits[castBarID] = unit
+	if activeCast.start and now - activeCast.start < 0.8 then
+		castCollector[castBarID] = activeCast.start
+		castSpellIDs[castBarID] = activeCast.spellID
+		activeCast.units[castBarID] = unit
 		return
 	end
 
 	self:CancelCallback(TRANSITION_CALLBACK_ID)
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
-	activeCastStart = now
-	activeCastUnits = { [castBarID] = unit }
-	activeCastSpellID = nil
+	activeCast = { start = now, units = { [castBarID] = unit } }
 	activeCastBarText = nil
 
 	if self:GetStage() == 1 then
 		if prevGeodePulse > 0 and now - prevGeodePulse < 11.5 and now - stageStartTime >= 25.0 then
 			castSpellIDs[castBarID] = 1304518
-			activeCastSpellID = 1304518
+			activeCast.spellID = 1304518
 			self:AmethystAttunement(0)
 		elseif (prevAmethystExpulsion == 0 and now - pullTime < 29.8) or (prevAmethystExpulsion > 0 and now - stageStartTime < 27.0) then
 			castSpellIDs[castBarID] = 1305867
-			activeCastSpellID = 1305867
+			activeCast.spellID = 1305867
 			self:GeodePulse(0)
 		else
 			self:ScheduleCallback(TRANSITION_CALLBACK_ID, 2.4, function() self:CheckStageTransition() end)
@@ -189,11 +184,11 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	else
 		if prevCrystalBreaker > 0 and now - prevCrystalBreaker < 8.8 and now - stageStartTime >= 25.0 then
 			castSpellIDs[castBarID] = 1305127
-			activeCastSpellID = 1305127
+			activeCast.spellID = 1305127
 			self:AmethystExpulsion(0)
 		elseif now - stageStartTime < 27.0 or (prevAmethystExpulsion == 0 and now - pullTime < 59.8) or (prevAmethystExpulsion > 0 and now - prevAmethystExpulsion < 59.8) then
 			castSpellIDs[castBarID] = 1322304
-			activeCastSpellID = 1322304
+			activeCast.spellID = 1322304
 			self:CrystalBreaker(0)
 		else
 			self:ScheduleCallback(TRANSITION_CALLBACK_ID, 1.35, function() self:CheckStageTransition() end)
@@ -202,24 +197,24 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 end
 
 function mod:UNIT_TARGET(_, unit)
-	if not activeCastStart or activeCastSpellID then return end
+	if not activeCast.start or activeCast.spellID then return end
 	if self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) or UnitIsDead(unit) then return end
 	if UnitExists(unit .. "target") then return end
-	local elapsed = GetTime() - activeCastStart
+	local elapsed = GetTime() - activeCast.start
 	if elapsed < 0.30 or elapsed > 2.4 then return end
-	local currentCastBarID = select(10, UnitCastingInfo(unit))
-	if not currentCastBarID or not activeCastUnits[currentCastBarID] then return end
+	local currentCastBarID = self:UnitCastBarID(unit)
+	if not currentCastBarID or not activeCast.units[currentCastBarID] then return end
 
 	self:CancelCallback(TRANSITION_CALLBACK_ID)
 	if self:GetStage() == 1 then
-		activeCastSpellID = 1304518
-		for trackedCastBarID in next, activeCastUnits do
+		activeCast.spellID = 1304518
+		for trackedCastBarID in next, activeCast.units do
 			castSpellIDs[trackedCastBarID] = 1304518
 		end
 		self:AmethystAttunement(elapsed)
 	else
-		activeCastSpellID = 1305127
-		for trackedCastBarID in next, activeCastUnits do
+		activeCast.spellID = 1305127
+		for trackedCastBarID in next, activeCast.units do
 			castSpellIDs[trackedCastBarID] = 1305127
 		end
 		self:AmethystExpulsion(elapsed)
@@ -227,27 +222,21 @@ function mod:UNIT_TARGET(_, unit)
 end
 
 function mod:CheckStageTransition()
-	if not activeCastStart or activeCastSpellID then return end
+	if not activeCast.start or activeCast.spellID then return end
 	if not getActiveCastUnit() then
-		if activeCastBarText then
-			self:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
-		end
-		activeCastStart = nil
-		activeCastSpellID = nil
-		activeCastUnits = {}
+		activeCast = { units = {} }
 		return
 	end
-	local elapsed = GetTime() - activeCastStart
+	local elapsed = GetTime() - activeCast.start
 	if self:GetStage() == 1 then
-		activeCastSpellID = 1304518
-		for trackedCastBarID in next, activeCastUnits do
+		activeCast.spellID = 1304518
+		for trackedCastBarID in next, activeCast.units do
 			castSpellIDs[trackedCastBarID] = 1304518
 		end
 		self:AmethystAttunement(elapsed)
 	else
-		activeCastSpellID = 1305127
-		for trackedCastBarID in next, activeCastUnits do
+		activeCast.spellID = 1305127
+		for trackedCastBarID in next, activeCast.units do
 			castSpellIDs[trackedCastBarID] = 1305127
 		end
 		self:AmethystExpulsion(elapsed)
@@ -258,13 +247,11 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 	local castStart = castCollector[castBarID]
 	local castSpellID = castSpellIDs[castBarID]
-	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
+	if activeCast.units[castBarID] or (castStart and activeCast.start == castStart) then
 		self:CancelCallback(TRANSITION_CALLBACK_ID)
 		castCollector = {}
 		castSpellIDs = {}
-		activeCastStart = nil
-		activeCastUnits = {}
-		activeCastSpellID = nil
+		activeCast = { units = {} }
 		activeCastBarText = nil
 	else
 		clearCastEntry(castBarID)
@@ -322,7 +309,7 @@ function mod:GeodePulse(offset)
 		activeCastBarText = geodePulseText
 	end
 	geodePulseCount = geodePulseCount + 1
-	self:CDBar(1305867, {12.1 - offset, nil, 10}, CL.count:format(self:GetRename(1305867), geodePulseCount))
+	self:CDBar(1305867, {12.0 - offset, nil, 10}, CL.count:format(self:GetRename(1305867), geodePulseCount))
 	self:PlaySound(1305867, "alert")
 end
 
@@ -392,7 +379,7 @@ function mod:AmethystExpulsion(offset)
 	amethystExpulsionCount = amethystExpulsionCount + 1
 
 	self:CDBar(1305867, {8.6 - offset, nil, 10}, CL.count:format(self:GetRename(1305867), geodePulseCount))
-	local amethystAttunementCooldown = prevAmethystAttunement > 0 and math.max(29.9 - offset, (prevAmethystAttunement + 60.2) - now) or (30.3 - offset)
+	local amethystAttunementCooldown = prevAmethystAttunement > 0 and math.max(29.0 - offset, (prevAmethystAttunement + 60.2) - now) or (30.3 - offset)
 	self:CDBar(1304518, amethystAttunementCooldown, CL.count:format(self:GetRename(1304518), amethystAttunementCount))
 	self:PlaySound(1305127, "long")
 end

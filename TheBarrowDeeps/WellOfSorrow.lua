@@ -13,8 +13,11 @@ mod:SetAllowWin(true)
 --
 
 local castCollector = {}
-local activeCastStart = nil
-local activeCastUnits = {}
+local activeCast = {
+	start = nil,
+	units = {},
+	savedPrevPowerOverwhelming = nil,
+}
 local activeCastBarText = nil
 local pullTime = 0
 local powerOverwhelmingCount = 1
@@ -66,8 +69,7 @@ end
 
 function mod:OnEncounterStart()
 	castCollector = {}
-	activeCastStart = nil
-	activeCastUnits = {}
+	activeCast = { units = {} }
 	activeCastBarText = nil
 	powerOverwhelmingCount = 1
 	mercilessFloodCount = 1
@@ -78,7 +80,7 @@ function mod:OnEncounterStart()
 
 	pullTime = GetTime()
 
-	self:Berserk(240)
+	self:Berserk(300, true)
 	self:CDBar(1311134, 10.0, CL.count:format(self:GetRename(1311134), powerOverwhelmingCount)) -- Power Overwhelming
 	self:CDBar(1293569, 20.3, CL.count:format(self:GetRename(1293569), mercilessFloodCount)) -- Merciless Flood
 	self:CDBar(1293400, 30.0, CL.count:format(self:GetRename(1293400), summonTearsCount)) -- Summon Tears
@@ -96,12 +98,11 @@ end
 --
 
 local function getActiveCastUnit()
-	for trackedCastBarID, unit in next, activeCastUnits do
-		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
-		if currentCastBarID == trackedCastBarID then
+	for trackedCastBarID, unit in next, activeCast.units do
+		if mod:UnitCastBarID(unit) == trackedCastBarID then
 			return unit
 		end
-		activeCastUnits[trackedCastBarID] = nil
+		activeCast.units[trackedCastBarID] = nil
 		castCollector[trackedCastBarID] = nil
 	end
 	return nil
@@ -110,18 +111,17 @@ end
 local function clearCastEntry(castBarID, isSucceeded)
 	if not castBarID then return end
 	local castStart = castCollector[castBarID]
-	local wasActiveUnit = activeCastUnits[castBarID]
+	local wasActiveUnit = activeCast.units[castBarID]
 	castCollector[castBarID] = nil
-	activeCastUnits[castBarID] = nil
-	if wasActiveUnit or (castStart and activeCastStart == castStart) then
+	activeCast.units[castBarID] = nil
+	if wasActiveUnit or (castStart and activeCast.start == castStart) then
 		if not isSucceeded and getActiveCastUnit() then
 			return
 		end
-		for trackedCastBarID in next, activeCastUnits do
+		for trackedCastBarID in next, activeCast.units do
 			castCollector[trackedCastBarID] = nil
 		end
-		activeCastStart = nil
-		activeCastUnits = {}
+		activeCast = { units = {} }
 		if activeCastBarText then
 			if not isSucceeded then
 				mod:StopCastBar(activeCastBarText)
@@ -136,33 +136,33 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	local now = GetTime()
 	if not castGUID then
-		if activeCastStart and now - activeCastStart < 4.0 then
-			castCollector[castBarID] = activeCastStart
-			activeCastUnits[castBarID] = unit
+		if activeCast.start and now - activeCast.start < 4.0 then
+			castCollector[castBarID] = activeCast.start
+			activeCast.units[castBarID] = unit
 		end
 		return
 	end
 
-	if activeCastStart and now - activeCastStart < 0.8 then
-		castCollector[castBarID] = activeCastStart
-		activeCastUnits[castBarID] = unit
+	if activeCast.start and now - activeCast.start < 0.8 then
+		castCollector[castBarID] = activeCast.start
+		activeCast.units[castBarID] = unit
 		return
 	end
 
-	local staleCastBarID = next(activeCastUnits)
+	local staleCastBarID = next(activeCast.units)
 	if staleCastBarID then
 		activeCastBarText = nil
 		clearCastEntry(staleCastBarID, true)
 	end
 
 	castCollector[castBarID] = now
-	activeCastStart = now
-	activeCastUnits = { [castBarID] = unit }
+	activeCast = { start = now, units = { [castBarID] = unit } }
 	activeCastBarText = nil
 
-	if prevPowerOverwhelming > 0 and now - prevPowerOverwhelming < 29.5 then
+	if prevPowerOverwhelming > 0 and now - prevPowerOverwhelming < 29.95 then
 		self:MercilessFlood()
 	else
+		activeCast.savedPrevPowerOverwhelming = prevPowerOverwhelming
 		self:PowerOverwhelming(0)
 	end
 end
@@ -178,7 +178,27 @@ end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
+	local castStart = activeCast.start
+	local savedPrevPowerOverwhelming = activeCast.savedPrevPowerOverwhelming
+	local castBarText = activeCastBarText
+	local isActiveCast = castStart and (activeCast.units[castBarID] or castCollector[castBarID] == castStart)
 	clearCastEntry(castBarID, true)
+	if isActiveCast and savedPrevPowerOverwhelming then
+		local castDuration = GetTime() - castStart
+		if castDuration < 2.5 then
+			-- Roll back if a delayed Merciless Flood (>= 29.95s after Power Overwhelming) finished in 2.0s
+			prevPowerOverwhelming = savedPrevPowerOverwhelming
+			self:StopBar(CL.count:format(self:GetRename(1311134), powerOverwhelmingCount))
+			powerOverwhelmingCount = powerOverwhelmingCount - 1
+			if castBarText then
+				self:StopCastBar(castBarText)
+			end
+			prevMercilessFlood = castStart
+			self:StopBar(CL.count:format(self:GetRename(1293569), mercilessFloodCount))
+			mercilessFloodCount = mercilessFloodCount + 1
+			self:CDBar(1293569, 22.6 - castDuration, CL.count:format(self:GetRename(1293569), mercilessFloodCount))
+		end
+	end
 end
 
 function mod:UNIT_SPELLCAST_STOP(_, _, _, _, castBarID)

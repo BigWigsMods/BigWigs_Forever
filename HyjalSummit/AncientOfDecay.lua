@@ -66,13 +66,9 @@ function mod:OnEncounterStart()
 	activePutrefactionCastBarText = nil
 	activePutrefactionCastBarIDs = {}
 
-	local mycosisText = self:GetRename(1258747)
-	local rottingBreathText = self:GetRename(1258572)
-	local putrefactionText = CL.count:format(self:GetRename(1258974), putrefactionCount)
-
-	self:CDBar(1258747, {8.1, nil, 10}, mycosisText) -- Mycosis
-	self:CDBar(1258572, {14.5, nil, 4}, rottingBreathText) -- Rotting Breath
-	self:CDBar(1258974, 23.2, putrefactionText) -- Putrefaction
+	self:CDBar(1258747, {8.1, nil, 10}, self:GetRename(1258747)) -- Mycosis
+	self:CDBar(1258572, {14.5, nil, 4}, self:GetRename(1258572)) -- Rotting Breath
+	self:CDBar(1258974, 23.2, CL.count:format(self:GetRename(1258974), putrefactionCount)) -- Putrefaction
 
 	self:ScheduleCallback(1258974, 29.5, function() self:Putrefaction(3.4, true) end)
 
@@ -92,7 +88,7 @@ function mod:CHAT_MSG_MONSTER_YELL()
 	for i = 1, count do
 		local scanUnit = targetList[i]
 		if UnitCanAttack("player", scanUnit) and self:UnitLevel(scanUnit) == -1 then
-			local channelCastBarID = select(11, UnitChannelInfo(scanUnit))
+			local channelCastBarID = self:UnitChannelBarID(scanUnit)
 			if channelCastBarID then
 				activePutrefactionCastBarIDs = { [channelCastBarID] = true }
 				self:Putrefaction(0.2, false)
@@ -133,39 +129,37 @@ function mod:Putrefaction(offset, isFallback)
 	elseif not prevPutrefactionWasFallback and prevPutrefaction > 0 and now - prevPutrefaction < 20 then
 		return
 	end
-	local isResyncAfterFallback = prevPutrefactionWasFallback and not isFallback and prevPutrefaction > 0 and now - prevPutrefaction < 20
+	local isAfterFallback = prevPutrefactionWasFallback and not isFallback and prevPutrefaction > 0 and now - prevPutrefaction < 20
 	prevPutrefaction = now - offset
 	prevPutrefactionWasFallback = isFallback and true or false
 
-	local msg
-	if isResyncAfterFallback then
+	local putrefactionText
+	if isAfterFallback then
 		if activePutrefactionCastBarText then
 			self:StopCastBar(activePutrefactionCastBarText)
 			activePutrefactionCastBarText = nil
 		end
 		self:StopBar(CL.count:format(self:GetRename(1258974), putrefactionCount))
-		msg = CL.count:format(self:GetRename(1258974), putrefactionCount - 1)
+		putrefactionText = CL.count:format(self:GetRename(1258974), putrefactionCount - 1)
 	else
-		msg = CL.count:format(self:GetRename(1258974), putrefactionCount)
-		self:StopBar(msg)
-		self:Message(1258974, "red", msg)
+		putrefactionText = CL.count:format(self:GetRename(1258974), putrefactionCount)
+		self:StopBar(putrefactionText)
+		self:Message(1258974, "red", putrefactionText)
 		putrefactionCount = putrefactionCount + 1
 		self:PlaySound(1258974, "warning")
 	end
 	local remainingCastSeconds = 8 - offset
 	if remainingCastSeconds > 0.5 then
-		self:CastBar(1258974, remainingCastSeconds, msg)
-		activePutrefactionCastBarText = msg
+		self:CastBar(1258974, remainingCastSeconds, putrefactionText)
+		activePutrefactionCastBarText = putrefactionText
 	else
 		activePutrefactionCastBarText = nil
 	end
-	local nextPutrefactionText = CL.count:format(self:GetRename(1258974), putrefactionCount)
 	local putrefactionCooldown = 48.1 - offset
-	self:CDBar(1258974, putrefactionCooldown, nextPutrefactionText)
+	self:CDBar(1258974, putrefactionCooldown, CL.count:format(self:GetRename(1258974), putrefactionCount))
 	self:ScheduleCallback(1258974, putrefactionCooldown + 6.4, function() self:Putrefaction(3.5, true) end)
 
-	-- Single anchored Mycosis bar
-	local mycosisDelay = 8.7 - offset
+	local mycosisDelay = 8.6 - offset
 	if mycosisDelay > 0 then
 		local mycosisText = self:GetRename(1258747)
 		self:StopBar(mycosisText)

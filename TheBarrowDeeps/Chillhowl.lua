@@ -14,9 +14,11 @@ mod:SetAllowWin(true)
 
 local castCollector = {}
 local castSpellIDs = {}
-local activeCastStart = nil
-local activeCastUnits = {}
-local activeCastSpellID = nil
+local activeCast = {
+	start = nil,
+	units = {},
+	spellID = nil,
+}
 local activeCastBarText = nil
 local pullTime = 0
 local rimeSlamCount = 1
@@ -75,9 +77,7 @@ end
 function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
-	activeCastStart = nil
-	activeCastUnits = {}
-	activeCastSpellID = nil
+	activeCast = { units = {} }
 	activeCastBarText = nil
 	rimeSlamCount = 1
 	snowlderTossCount = 1
@@ -108,12 +108,11 @@ end
 --
 
 local function getActiveCastUnit()
-	for trackedCastBarID, unit in next, activeCastUnits do
-		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
-		if currentCastBarID == trackedCastBarID then
+	for trackedCastBarID, unit in next, activeCast.units do
+		if mod:UnitCastBarID(unit) == trackedCastBarID then
 			return unit
 		else
-			activeCastUnits[trackedCastBarID] = nil
+			activeCast.units[trackedCastBarID] = nil
 			castCollector[trackedCastBarID] = nil
 			castSpellIDs[trackedCastBarID] = nil
 		end
@@ -125,13 +124,11 @@ local function clearCastEntry(castBarID)
 	local castStart = castCollector[castBarID]
 	castCollector[castBarID] = nil
 	castSpellIDs[castBarID] = nil
-	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
-		activeCastUnits[castBarID] = nil
+	if activeCast.units[castBarID] or (castStart and activeCast.start == castStart) then
+		activeCast.units[castBarID] = nil
 		if getActiveCastUnit() then return end
 		mod:CancelCallback(1302770)
-		activeCastStart = nil
-		activeCastUnits = {}
-		activeCastSpellID = nil
+		activeCast = { units = {} }
 		if activeCastBarText then
 			mod:StopCastBar(activeCastBarText)
 			activeCastBarText = nil
@@ -159,41 +156,39 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	local now = GetTime()
 	if not castGUID then
-		if activeCastStart and now - activeCastStart < 2.0 then
-			castCollector[castBarID] = activeCastStart
-			castSpellIDs[castBarID] = activeCastSpellID
-			activeCastUnits[castBarID] = unit
+		if activeCast.start and now - activeCast.start < 2.0 then
+			castCollector[castBarID] = activeCast.start
+			castSpellIDs[castBarID] = activeCast.spellID
+			activeCast.units[castBarID] = unit
 		end
 		return
 	end
 
-	if activeCastStart and now - activeCastStart < 0.8 then
-		castCollector[castBarID] = activeCastStart
-		castSpellIDs[castBarID] = activeCastSpellID
-		activeCastUnits[castBarID] = unit
+	if activeCast.start and now - activeCast.start < 0.8 then
+		castCollector[castBarID] = activeCast.start
+		castSpellIDs[castBarID] = activeCast.spellID
+		activeCast.units[castBarID] = unit
 		return
 	end
 
 	self:CancelCallback(1302770)
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
-	activeCastStart = now
-	activeCastUnits = { [castBarID] = unit }
-	activeCastSpellID = nil
+	activeCast = { start = now, units = { [castBarID] = unit } }
 	activeCastBarText = nil
 
 	local isNearFrigidSquallEnd = (prevFrigidSquallEnd > 0 and now - prevFrigidSquallEnd < 0.8) or (prevFrigidSquall > 0 and now - prevFrigidSquall >= 9.0 and now - prevFrigidSquall <= 10.8)
 	if isNearFrigidSquallEnd and (prevFuriousSmash == 0 or now - prevFuriousSmash > 40) then
 		castSpellIDs[castBarID] = 1304936
-		activeCastSpellID = 1304936
+		activeCast.spellID = 1304936
 		self:FuriousSmash(0)
 	elseif (prevSnowlderToss == 0 and now - pullTime < 14.5) or (prevSnowlderToss > 0 and now - prevSnowlderToss < 20.0) or (prevFrigidSquall > 0 and now - prevFrigidSquall < 17.5) then
 		castSpellIDs[castBarID] = 1302623
-		activeCastSpellID = 1302623
+		activeCast.spellID = 1302623
 		self:RimeSlam(0, unit)
 	elseif prevRimeSlam > 0 and now - prevRimeSlam < 8.8 then
 		castSpellIDs[castBarID] = 1302770
-		activeCastSpellID = 1302770
+		activeCast.spellID = 1302770
 		self:SnowlderToss(0)
 	else
 		self:ScheduleCallback(1302770, 1.25, function() self:CheckSnowlderToss() end)
@@ -201,22 +196,16 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 end
 
 function mod:CheckSnowlderToss()
-	if not activeCastStart or activeCastSpellID then return end
+	if not activeCast.start or activeCast.spellID then return end
 	if not getActiveCastUnit() then
-		if activeCastBarText then
-			self:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
-		end
-		activeCastStart = nil
-		activeCastSpellID = nil
-		activeCastUnits = {}
+		activeCast = { units = {} }
 		return
 	end
-	activeCastSpellID = 1302770
-	for trackedCastBarID in next, activeCastUnits do
+	activeCast.spellID = 1302770
+	for trackedCastBarID in next, activeCast.units do
 		castSpellIDs[trackedCastBarID] = 1302770
 	end
-	local elapsed = GetTime() - activeCastStart
+	local elapsed = GetTime() - activeCast.start
 	self:SnowlderToss(elapsed)
 end
 
@@ -224,13 +213,11 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 	local castStart = castCollector[castBarID]
 	local castSpellID = castSpellIDs[castBarID]
-	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
+	if activeCast.units[castBarID] or (castStart and activeCast.start == castStart) then
 		self:CancelCallback(1302770)
 		castCollector = {}
 		castSpellIDs = {}
-		activeCastStart = nil
-		activeCastUnits = {}
-		activeCastSpellID = nil
+		activeCast = { units = {} }
 		activeCastBarText = nil
 	else
 		clearCastEntry(castBarID)

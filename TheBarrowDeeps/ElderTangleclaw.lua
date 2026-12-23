@@ -13,8 +13,10 @@ mod:SetAllowWin(true)
 --
 
 local castCollector = {}
-local activeCastStart = nil
-local activeCastUnits = {}
+local activeCast = {
+	start = nil,
+	units = {},
+}
 local activeCastBarText = nil
 local chainLightningCount = 1
 local summonTotemCount = 1
@@ -62,8 +64,7 @@ end
 
 function mod:OnEncounterStart()
 	castCollector = {}
-	activeCastStart = nil
-	activeCastUnits = {}
+	activeCast = { units = {} }
 	activeCastBarText = nil
 	chainLightningCount = 1
 	summonTotemCount = 1
@@ -88,12 +89,11 @@ end
 --
 
 local function getActiveCastUnit()
-	for trackedCastBarID, unit in next, activeCastUnits do
-		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
-		if currentCastBarID == trackedCastBarID then
+	for trackedCastBarID, unit in next, activeCast.units do
+		if mod:UnitCastBarID(unit) == trackedCastBarID then
 			return unit
 		end
-		activeCastUnits[trackedCastBarID] = nil
+		activeCast.units[trackedCastBarID] = nil
 		castCollector[trackedCastBarID] = nil
 	end
 	return nil
@@ -102,18 +102,17 @@ end
 local function clearCastEntry(castBarID, isSucceeded)
 	if not castBarID then return end
 	local castStart = castCollector[castBarID]
-	local wasActiveUnit = activeCastUnits[castBarID]
+	local wasActiveUnit = activeCast.units[castBarID]
 	castCollector[castBarID] = nil
-	activeCastUnits[castBarID] = nil
-	if wasActiveUnit or (castStart and activeCastStart == castStart) then
+	activeCast.units[castBarID] = nil
+	if wasActiveUnit or (castStart and activeCast.start == castStart) then
 		if not isSucceeded and getActiveCastUnit() then
 			return
 		end
-		for trackedCastBarID in next, activeCastUnits do
+		for trackedCastBarID in next, activeCast.units do
 			castCollector[trackedCastBarID] = nil
 		end
-		activeCastStart = nil
-		activeCastUnits = {}
+		activeCast = { units = {} }
 		if activeCastBarText then
 			if not isSucceeded then
 				mod:StopCastBar(activeCastBarText)
@@ -133,24 +132,23 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	local now = GetTime()
 	if not castGUID then
-		if activeCastStart and now - activeCastStart < 5.0 then
-			castCollector[castBarID] = activeCastStart
-			activeCastUnits[castBarID] = unit
+		if activeCast.start and now - activeCast.start < 5.0 then
+			castCollector[castBarID] = activeCast.start
+			activeCast.units[castBarID] = unit
 		end
 		return
 	end
 
-	if activeCastStart and now - activeCastStart < 1 then
-		castCollector[castBarID] = activeCastStart
-		activeCastUnits[castBarID] = unit
+	if activeCast.start and now - activeCast.start < 1 then
+		castCollector[castBarID] = activeCast.start
+		activeCast.units[castBarID] = unit
 		return
 	end
 
-	for trackedCastBarID in next, activeCastUnits do
+	for trackedCastBarID in next, activeCast.units do
 		castCollector[trackedCastBarID] = nil
 	end
-	activeCastStart = now
-	activeCastUnits = { [castBarID] = unit }
+	activeCast = { start = now, units = { [castBarID] = unit } }
 	activeCastBarText = nil
 	castCollector[castBarID] = now
 

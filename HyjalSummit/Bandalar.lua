@@ -13,26 +13,27 @@ mod:SetAllowWin(true)
 --
 
 local RAID_TARGET_POLL_CALLBACK_ID = 1
-local RAID_UNIT_TO_TARGET = {}
-for i = 1, 40 do
-	RAID_UNIT_TO_TARGET["raid" .. i] = "raid" .. i .. "target"
-end
 
 local castCollector = {}
-local castHandled = {}
-local activeCastStart = nil
-local activeCastUnits = {}
-local activeCastHandled = nil
-local activeCastBarMsg = nil
+local castSpellIDs = {}
+local activeCast = {
+	start = nil,
+	units = {},
+	spellID = nil,
+}
+local activeCastBarText = nil
 local activeChannelCastBarIDs = {}
-local activeForceOfNatureCastBarMsg = nil
-local polledBossUnits = {}
-local polledBossUnit = nil
-local polledBossCastBarID = nil
-local polledBossCastStart = nil
-local polledBossCastHandled = nil
-local polledBossIgnoredCastBarID = nil
-local polledBossChannelStart = nil
+local activeForceOfNatureCastBarText = nil
+local availableBossUnits = {}
+local polledBoss = {
+	unit = nil,
+	castBarID = nil,
+	castStart = nil,
+	castSpellID = nil,
+	swapStart = nil,
+	ignoredCastBarID = nil,
+	channelStart = nil,
+}
 local encounterStartTime = 0
 local wildSlashCount = 1
 local forceOfNatureCount = 1
@@ -43,9 +44,9 @@ local nextWildSlashTime = 0
 local prevForceOfNature = 0
 local prevEntanglingRoots = 0
 local prevHeavensWrath = 0
-local prevForceOfNatureWasFallback = false
-local prevEntanglingRootsWasFallback = false
-local prevHeavensWrathWasFallback = false
+local isPrevForceOfNatureFallback = false
+local isPrevEntanglingRootsFallback = false
+local isPrevHeavensWrathFallback = false
 
 --------------------------------------------------------------------------------
 -- Localization
@@ -94,15 +95,15 @@ local function pollRaidTargetsCallback()
 end
 
 local function scanRaidTargets()
-	polledBossUnits = {}
-	local targetList, count = mod:GetTargetList()
-	for i = 44, count do
+	availableBossUnits = {}
+	local targetList, count = mod:GetGroupTargetList()
+	for i = 1, count do
 		local scanUnit = targetList[i]
 		if UnitCanAttack("player", scanUnit) and mod:UnitLevel(scanUnit) == -1 and not UnitIsDead(scanUnit) then
-			polledBossUnits[scanUnit] = true
+			availableBossUnits[scanUnit] = true
 		end
 	end
-	if next(polledBossUnits) then
+	if next(availableBossUnits) then
 		mod:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
 	else
 		mod:CancelCallback(RAID_TARGET_POLL_CALLBACK_ID)
@@ -111,20 +112,13 @@ end
 
 function mod:OnEncounterStart()
 	castCollector = {}
-	castHandled = {}
-	activeCastStart = nil
-	activeCastUnits = {}
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	castSpellIDs = {}
+	activeCast = { units = {} }
+	activeCastBarText = nil
 	activeChannelCastBarIDs = {}
-	activeForceOfNatureCastBarMsg = nil
-	polledBossUnits = {}
-	polledBossUnit = nil
-	polledBossCastBarID = nil
-	polledBossCastStart = nil
-	polledBossCastHandled = nil
-	polledBossIgnoredCastBarID = nil
-	polledBossChannelStart = nil
+	activeForceOfNatureCastBarText = nil
+	availableBossUnits = {}
+	polledBoss = {}
 	encounterStartTime = GetTime()
 	wildSlashCount = 1
 	forceOfNatureCount = 1
@@ -135,19 +129,14 @@ function mod:OnEncounterStart()
 	prevForceOfNature = 0
 	prevEntanglingRoots = 0
 	prevHeavensWrath = 0
-	prevForceOfNatureWasFallback = false
-	prevEntanglingRootsWasFallback = false
-	prevHeavensWrathWasFallback = false
+	isPrevForceOfNatureFallback = false
+	isPrevEntanglingRootsFallback = false
+	isPrevHeavensWrathFallback = false
 
-	local wildSlashText = CL.count:format(self:GetRename(1250494), wildSlashCount)
-	local forceOfNatureText = CL.count:format(self:GetRename(1250316), forceOfNatureCount)
-	local entanglingRootsText = CL.count:format(self:GetRename(1250381), entanglingRootsCount)
-	local heavensWrathText = CL.count:format(self:GetRename(1250387), heavensWrathCount)
-
-	self:CDBar(1250494, 10.3, wildSlashText) -- Wild Slash
-	self:Bar(1250316, 20.6, forceOfNatureText) -- Force of Nature
-	self:Bar(1250381, 45.9, entanglingRootsText) -- Entangling Roots
-	self:Bar(1250387, 49.5, heavensWrathText) -- Heaven's Wrath
+	self:CDBar(1250494, 10.3, CL.count:format(self:GetRename(1250494), wildSlashCount)) -- Wild Slash
+	self:Bar(1250316, 20.6, CL.count:format(self:GetRename(1250316), forceOfNatureCount)) -- Force of Nature
+	self:Bar(1250381, 45.9, CL.count:format(self:GetRename(1250381), entanglingRootsCount)) -- Entangling Roots
+	self:Bar(1250387, 49.5, CL.count:format(self:GetRename(1250387), heavensWrathCount)) -- Heaven's Wrath
 
 	self:ScheduleCallback(1250316, 22.6, function() self:ForceOfNature(2.0, false, true) end)
 	self:ScheduleCallback(1250381, 47.9, function() self:EntanglingRoots(2.0, false, true) end)
@@ -169,18 +158,15 @@ end
 --
 
 local function getActiveCastUnit()
-	for trackedCastBarID, unit in next, activeCastUnits do
-		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
-		if currentCastBarID == trackedCastBarID then
+	for trackedCastBarID, unit in next, activeCast.units do
+		if mod:UnitCastBarID(unit) == trackedCastBarID then
 			return unit
 		end
-		activeCastUnits[trackedCastBarID] = nil
+		activeCast.units[trackedCastBarID] = nil
 		castCollector[trackedCastBarID] = nil
-		castHandled[trackedCastBarID] = nil
+		castSpellIDs[trackedCastBarID] = nil
 	end
-	activeCastStart = nil
-	activeCastUnits = {}
-	activeCastHandled = nil
+	activeCast = { units = {} }
 	return nil
 end
 
@@ -188,30 +174,29 @@ local function clearCastEntry(castBarID)
 	if not castBarID then return end
 	local castStart = castCollector[castBarID]
 	castCollector[castBarID] = nil
-	castHandled[castBarID] = nil
-	activeCastUnits[castBarID] = nil
-	if castStart and activeCastStart == castStart then
+	castSpellIDs[castBarID] = nil
+	activeCast.units[castBarID] = nil
+	if castStart and activeCast.start == castStart then
 		if getActiveCastUnit() then
 			return
 		end
-		if activeCastBarMsg then
-			mod:StopCastBar(activeCastBarMsg)
-			activeCastBarMsg = nil
+		if activeCastBarText then
+			mod:StopCastBar(activeCastBarText)
+			activeCastBarText = nil
 		end
 		castCollector = {}
-		castHandled = {}
+		castSpellIDs = {}
 	end
 end
 
 local function extendWildSlashBar(minRemaining, now)
 	if minRemaining > 0 and nextWildSlashTime - now < minRemaining then
 		nextWildSlashTime = now + minRemaining
-		local wildSlashText = CL.count:format(mod:GetRename(1250494), wildSlashCount)
-		mod:CDBar(1250494, {minRemaining, 16.6}, wildSlashText)
+		mod:CDBar(1250494, {minRemaining, 16.6}, CL.count:format(mod:GetRename(1250494), wildSlashCount))
 	end
 end
 
-local function onBossCastStart(now, offset, unit, isNative)
+local function onBossCastStart(now, offset, unit, isDirectEvent)
 	local castTime = now - offset
 	if castTime - encounterStartTime < 20.0 then
 		if castTime - prevWildSlash > 10 then
@@ -221,29 +206,30 @@ local function onBossCastStart(now, offset, unit, isNative)
 		return nil
 	end
 
-	local anchor = prevForceOfNature > 0 and prevForceOfNature or (encounterStartTime + 20.6)
-	local cyclePos = (castTime - anchor) % 60.7
-	if cyclePos < 21.0 then
+	local cycleStartTime = prevForceOfNature > 0 and prevForceOfNature or (encounterStartTime + 20.6)
+	local cycleElapsed = (castTime - cycleStartTime) % 60.7
+	if cycleElapsed < 21.0 then
 		if castTime - prevWildSlash > 10 then
 			mod:WildSlash(offset)
 			return 1250494
 		end
-	elseif cyclePos < 26.7 then
+	elseif cycleElapsed < 26.7 then
 		if castTime - prevEntanglingRoots > 30 then
 			mod:EntanglingRoots(offset)
 			return 1250381
-		elseif prevEntanglingRootsWasFallback and castTime - prevEntanglingRoots < 10 then
+		elseif isPrevEntanglingRootsFallback and castTime - prevEntanglingRoots < 10 then
 			mod:EntanglingRoots(offset, true)
 			return 1250381
 		end
-	elseif (cyclePos < 29.8 or (isNative and cyclePos < 31.0 and not UnitExists(unit .. "target"))) and castTime - prevHeavensWrath > 30 then
-		mod:HeavensWrath(offset)
-		return 1250387
-	elseif cyclePos < 31.0 and prevHeavensWrathWasFallback and castTime - prevHeavensWrath < 10 and (cyclePos < 29.8 or (isNative and not UnitExists(unit .. "target"))) then
-		mod:HeavensWrath(offset, true)
-		return 1250387
 	else
-		if castTime - prevWildSlash > 10 then
+		local isHeavensWrathWindow = cycleElapsed < 29.8 or (isDirectEvent and cycleElapsed < 31.0 and not UnitExists(unit .. "target"))
+		if isHeavensWrathWindow and castTime - prevHeavensWrath > 30 then
+			mod:HeavensWrath(offset)
+			return 1250387
+		elseif isHeavensWrathWindow and isPrevHeavensWrathFallback and castTime - prevHeavensWrath < 10 then
+			mod:HeavensWrath(offset, true)
+			return 1250387
+		elseif castTime - prevWildSlash > 10 then
 			mod:WildSlash(offset)
 			return 1250494
 		end
@@ -259,29 +245,29 @@ local function onBossCastEnd(now, castDuration, offset)
 	elseif castDuration >= 1.5 and castDuration < 2.5 then -- Heaven's Wrath (2.0s)
 		if now - prevHeavensWrath > 30 then
 			mod:HeavensWrath(offset)
-		elseif prevHeavensWrathWasFallback and now - prevHeavensWrath < 10 then
+		elseif isPrevHeavensWrathFallback and now - prevHeavensWrath < 10 then
 			mod:HeavensWrath(offset, true)
 		end
 	elseif castDuration >= 2.5 then -- Entangling Roots (3.0s)
 		if now - prevEntanglingRoots > 30 then
 			mod:EntanglingRoots(offset)
-		elseif prevEntanglingRootsWasFallback and now - prevEntanglingRoots < 10 then
+		elseif isPrevEntanglingRootsFallback and now - prevEntanglingRoots < 10 then
 			mod:EntanglingRoots(offset, true)
 		end
 	end
 end
 
 function mod:UNIT_TARGET(_, unit)
-	local targetUnit = RAID_UNIT_TO_TARGET[unit]
+	local targetUnit = self:GetGroupUnitTarget(unit)
 	if not targetUnit then return end
 
 	if UnitCanAttack("player", targetUnit) and self:UnitLevel(targetUnit) == -1 and not UnitIsDead(targetUnit) then
-		polledBossUnits[targetUnit] = true
+		availableBossUnits[targetUnit] = true
 		if not self:HasCallback(RAID_TARGET_POLL_CALLBACK_ID) then
 			self:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
 		end
 	else
-		polledBossUnits[targetUnit] = nil
+		availableBossUnits[targetUnit] = nil
 	end
 end
 
@@ -290,30 +276,44 @@ function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit, _, _, castBarID)
 
 	local now = GetTime()
 	if now - prevForceOfNature > 30 then
-		activeChannelCastBarIDs = { [castBarID] = now }
-		polledBossChannelStart = nil
+		activeChannelCastBarIDs = { [castBarID] = true }
+		polledBoss.channelStart = nil
 		self:ForceOfNature(0)
 	else
-		activeChannelCastBarIDs[castBarID] = now
+		activeChannelCastBarIDs[castBarID] = true
 	end
 end
 
 function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, unit, _, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 
-	local trackedStart = activeChannelCastBarIDs[castBarID]
+	local wasTrackedChannel = activeChannelCastBarIDs[castBarID]
 	activeChannelCastBarIDs[castBarID] = nil
 
 	local now = GetTime()
-	if prevForceOfNatureWasFallback and now - prevForceOfNature < 20 then
+	if isPrevForceOfNatureFallback and now - prevForceOfNature < 20 then
 		activeChannelCastBarIDs = {}
-		polledBossChannelStart = nil
+		polledBoss.channelStart = nil
 		self:ForceOfNature(10, true)
-	elseif trackedStart and activeForceOfNatureCastBarMsg and now - prevForceOfNature >= 8 then
-		activeForceOfNatureCastBarMsg = nil
+	elseif wasTrackedChannel and activeForceOfNatureCastBarText and now - prevForceOfNature >= 8 then
+		activeForceOfNatureCastBarText = nil
 		activeChannelCastBarIDs = {}
-		polledBossChannelStart = nil
+		polledBoss.channelStart = nil
 	end
+end
+
+local function resumePolledCast(castBarID, unit)
+	activeCast = {
+		start = polledBoss.castStart,
+		units = { [castBarID] = unit },
+		spellID = polledBoss.castSpellID,
+	}
+	castCollector = { [castBarID] = polledBoss.castStart }
+	castSpellIDs = { [castBarID] = polledBoss.castSpellID }
+	polledBoss.ignoredCastBarID = polledBoss.castBarID
+	polledBoss.castStart = nil
+	polledBoss.castSpellID = nil
+	polledBoss.swapStart = nil
 end
 
 function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
@@ -321,66 +321,54 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	local now = GetTime()
 	if not castGUID then
-		if activeCastStart and now - activeCastStart < 3.5 then
-			castCollector[castBarID] = activeCastStart
-			castHandled[castBarID] = activeCastHandled
-			activeCastUnits[castBarID] = unit
-		elseif polledBossCastStart and now - polledBossCastStart < 3.5 then
-			activeCastStart = polledBossCastStart
-			activeCastUnits = { [castBarID] = unit }
-			activeCastHandled = polledBossCastHandled
-			castCollector = { [castBarID] = polledBossCastStart }
-			castHandled = { [castBarID] = polledBossCastHandled }
-			polledBossCastStart = nil
-			polledBossCastHandled = nil
+		if activeCast.start and now - activeCast.start < 3.5 then
+			castCollector[castBarID] = activeCast.start
+			castSpellIDs[castBarID] = activeCast.spellID
+			activeCast.units[castBarID] = unit
+		elseif polledBoss.castStart and now - polledBoss.castStart < 3.5 then
+			resumePolledCast(castBarID, unit)
 		end
 		return
 	end
 
-	if activeCastStart and now - activeCastStart < 0.8 then
-		castCollector[castBarID] = activeCastStart
-		castHandled[castBarID] = activeCastHandled
-		activeCastUnits[castBarID] = unit
+	if activeCast.start and now - activeCast.start < 0.8 then
+		castCollector[castBarID] = activeCast.start
+		castSpellIDs[castBarID] = activeCast.spellID
+		activeCast.units[castBarID] = unit
 		return
 	end
 
-	if polledBossCastStart and now - polledBossCastStart < 0.8 and polledBossCastHandled then
-		activeCastStart = polledBossCastStart
-		activeCastUnits = { [castBarID] = unit }
-		activeCastHandled = polledBossCastHandled
-		castCollector = { [castBarID] = polledBossCastStart }
-		castHandled = { [castBarID] = polledBossCastHandled }
-		polledBossCastStart = nil
-		polledBossCastHandled = nil
+	if polledBoss.castStart and now - polledBoss.castStart < 0.8 and polledBoss.castSpellID then
+		resumePolledCast(castBarID, unit)
 		return
 	end
-	polledBossCastStart = nil
-	polledBossCastHandled = nil
+	polledBoss.castStart = nil
+	polledBoss.castSpellID = nil
+	polledBoss.swapStart = nil
 
-	activeCastStart = now
-	activeCastUnits = { [castBarID] = unit }
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	activeCast = {
+		start = now,
+		units = { [castBarID] = unit },
+	}
+	activeCastBarText = nil
 	castCollector = { [castBarID] = now }
-	castHandled = {}
+	castSpellIDs = {}
 
-	local handled = onBossCastStart(now, 0, unit, true)
-	activeCastHandled = handled
-	castHandled[castBarID] = handled
+	local castSpellID = onBossCastStart(now, 0, unit, true)
+	activeCast.spellID = castSpellID
+	castSpellIDs[castBarID] = castSpellID
 end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 	local castStart = castCollector[castBarID]
 	if not castStart then return end
-	local handled = castHandled[castBarID]
-	activeCastStart = nil
-	activeCastUnits = {}
-	activeCastHandled = nil
-	activeCastBarMsg = nil
+	local castSpellID = castSpellIDs[castBarID]
+	activeCast = { units = {} }
+	activeCastBarText = nil
 	castCollector = {}
-	castHandled = {}
-	if handled then return end
+	castSpellIDs = {}
+	if castSpellID then return end
 
 	local now = GetTime()
 	local castDuration = now - castStart
@@ -397,97 +385,112 @@ end
 
 function mod:PollRaidTargets()
 	local now = GetTime()
-	if activeCastStart and getActiveCastUnit() then
-		polledBossCastStart = nil
-		polledBossCastHandled = nil
-		if polledBossUnit and UnitCanAttack("player", polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 and not UnitIsDead(polledBossUnit) then
-			local _, _, _, _, _, _, _, _, _, nativeCastBarID = UnitCastingInfo(polledBossUnit)
-			polledBossCastBarID = nativeCastBarID
-			polledBossIgnoredCastBarID = nativeCastBarID
+	if activeCast.start and getActiveCastUnit() then
+		polledBoss.castStart = nil
+		polledBoss.castSpellID = nil
+		polledBoss.swapStart = nil
+		if polledBoss.unit and UnitCanAttack("player", polledBoss.unit) and self:UnitLevel(polledBoss.unit) == -1 and not UnitIsDead(polledBoss.unit) then
+			local activeCastBarID = self:UnitCastBarID(polledBoss.unit)
+			polledBoss.castBarID = activeCastBarID
+			polledBoss.ignoredCastBarID = activeCastBarID
 		end
 	else
-		local bossValid = polledBossUnit and UnitCanAttack("player", polledBossUnit) and self:UnitLevel(polledBossUnit) == -1 and not UnitIsDead(polledBossUnit)
-		if not bossValid then
-			if polledBossUnit then
-				polledBossUnits[polledBossUnit] = nil
+		local isPolledBossValid = polledBoss.unit and UnitCanAttack("player", polledBoss.unit) and self:UnitLevel(polledBoss.unit) == -1 and not UnitIsDead(polledBoss.unit)
+		if not isPolledBossValid then
+			if polledBoss.unit then
+				availableBossUnits[polledBoss.unit] = nil
 			end
 			local newBossUnit = nil
-			for scanUnit in next, polledBossUnits do
+			for scanUnit in next, availableBossUnits do
 				if UnitCanAttack("player", scanUnit) and self:UnitLevel(scanUnit) == -1 and not UnitIsDead(scanUnit) then
 					newBossUnit = scanUnit
 					break
 				end
-				polledBossUnits[scanUnit] = nil
+				availableBossUnits[scanUnit] = nil
 			end
 			if newBossUnit then
-				local _, _, _, _, _, _, _, _, _, newCastBarID = UnitCastingInfo(newBossUnit)
-				polledBossUnit = newBossUnit
-				if polledBossCastStart then
+				local newCastBarID = self:UnitCastBarID(newBossUnit)
+				polledBoss.unit = newBossUnit
+				if polledBoss.castStart then
 					if newCastBarID then
-						polledBossCastBarID = newCastBarID
+						polledBoss.castBarID = newCastBarID
 					end
 				else
-					polledBossCastBarID = newCastBarID
-					polledBossIgnoredCastBarID = newCastBarID
+					polledBoss.castBarID = newCastBarID
+					polledBoss.ignoredCastBarID = newCastBarID
 				end
 			else
-				polledBossUnit = nil
-				polledBossCastBarID = nil
-				polledBossCastStart = nil
-				polledBossCastHandled = nil
-				polledBossIgnoredCastBarID = nil
-				polledBossChannelStart = nil
+				polledBoss = {}
 			end
 		end
 
-		if polledBossUnit then
-			local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(polledBossUnit)
+		if polledBoss.unit then
+			local currentCastBarID = self:UnitCastBarID(polledBoss.unit)
 			if currentCastBarID then
-				if currentCastBarID ~= polledBossIgnoredCastBarID then
-					if not polledBossCastStart then
-						polledBossCastStart = now - 0.1
-						polledBossCastBarID = currentCastBarID
-						polledBossCastHandled = onBossCastStart(now, 0.1, polledBossUnit, false)
-					elseif currentCastBarID ~= polledBossCastBarID then
-						polledBossCastBarID = currentCastBarID
+				if currentCastBarID ~= polledBoss.ignoredCastBarID then
+					if not polledBoss.castStart then
+						polledBoss.castStart = now - 0.1
+						polledBoss.castBarID = currentCastBarID
+						polledBoss.swapStart = nil
+						polledBoss.castSpellID = onBossCastStart(now, 0.1, polledBoss.unit, false)
+					elseif currentCastBarID ~= polledBoss.castBarID then
+						polledBoss.castBarID = currentCastBarID
+						local minSwapElapsed = polledBoss.castSpellID == 1250381 and 2.7 or polledBoss.castSpellID == 1250387 and 1.7 or 0.7
+						if now - polledBoss.castStart >= minSwapElapsed and not polledBoss.swapStart then
+							polledBoss.swapStart = now - 0.1
+						end
+					end
+					if polledBoss.swapStart then
+						local confirmElapsed = polledBoss.castSpellID == 1250494 and 1.25 or polledBoss.castSpellID == 1250387 and 2.25 or 3.25
+						if now - polledBoss.castStart >= confirmElapsed then
+							if not polledBoss.castSpellID then
+								local prevCastDuration = polledBoss.swapStart - polledBoss.castStart
+								onBossCastEnd(now, prevCastDuration, now - polledBoss.castStart)
+							end
+							polledBoss.castStart = polledBoss.swapStart
+							polledBoss.swapStart = nil
+							activeCastBarText = nil
+							polledBoss.castSpellID = onBossCastStart(now, now - polledBoss.castStart, polledBoss.unit, false)
+						end
 					end
 				end
 			else
-				polledBossIgnoredCastBarID = nil
-				if polledBossCastStart then
-					local castDuration = (now - 0.1) - polledBossCastStart
-					local elapsedFromStart = now - polledBossCastStart
-					local wasHandled = polledBossCastHandled
-					polledBossCastStart = nil
-					polledBossCastBarID = nil
-					polledBossCastHandled = nil
-					activeCastBarMsg = nil
-					if not wasHandled then
+				polledBoss.ignoredCastBarID = nil
+				if polledBoss.castStart then
+					local castDuration = (now - 0.1) - polledBoss.castStart
+					local elapsedFromStart = now - polledBoss.castStart
+					local castSpellID = polledBoss.castSpellID
+					polledBoss.castStart = nil
+					polledBoss.castBarID = nil
+					polledBoss.castSpellID = nil
+					polledBoss.swapStart = nil
+					activeCastBarText = nil
+					if not castSpellID then
 						onBossCastEnd(now, castDuration, elapsedFromStart)
 					end
 				end
 			end
 
-			local _, _, _, _, _, _, _, _, _, _, currentChannelBarID = UnitChannelInfo(polledBossUnit)
+			local currentChannelBarID = self:UnitChannelBarID(polledBoss.unit)
 			if currentChannelBarID then
-				if not polledBossChannelStart then
-					polledBossChannelStart = now - 0.1
+				if not polledBoss.channelStart then
+					polledBoss.channelStart = now - 0.1
 					if now - prevForceOfNature > 30 then
 						self:ForceOfNature(0.1)
 					end
 				end
-			elseif polledBossChannelStart then
-				polledBossChannelStart = nil
-				if prevForceOfNatureWasFallback and now - prevForceOfNature < 20 then
+			elseif polledBoss.channelStart then
+				polledBoss.channelStart = nil
+				if isPrevForceOfNatureFallback and now - prevForceOfNature < 20 then
 					self:ForceOfNature(10.1, true)
-				elseif activeForceOfNatureCastBarMsg and now - prevForceOfNature >= 8 then
-					activeForceOfNatureCastBarMsg = nil
+				elseif activeForceOfNatureCastBarText and now - prevForceOfNature >= 8 then
+					activeForceOfNatureCastBarText = nil
 				end
 			end
 		end
 	end
 
-	if next(polledBossUnits) then
+	if next(availableBossUnits) then
 		self:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
 	end
 end
@@ -496,73 +499,69 @@ function mod:WildSlash(offset)
 	offset = offset or 0
 	local now = GetTime()
 	prevWildSlash = now - offset
-	local msg = CL.count:format(self:GetRename(1250494), wildSlashCount)
-	self:StopBar(msg)
-	self:Message(1250494, "purple", msg)
+	local text = CL.count:format(self:GetRename(1250494), wildSlashCount)
+	self:StopBar(text)
+	self:Message(1250494, "purple", text)
 	wildSlashCount = wildSlashCount + 1
-	local nextWildSlashText = CL.count:format(self:GetRename(1250494), wildSlashCount)
 	nextWildSlashTime = prevWildSlash + 16.6
-	self:CDBar(1250494, 16.6 - offset, nextWildSlashText)
+	self:CDBar(1250494, 16.6 - offset, CL.count:format(self:GetRename(1250494), wildSlashCount))
 	self:PlaySound(1250494, "info")
 end
 
-function mod:ForceOfNature(offset, silent, isFallback)
+function mod:ForceOfNature(offset, isSilent, isFallback)
 	offset = offset or 0
 	local now = GetTime()
 	prevForceOfNature = now - offset
-	prevForceOfNatureWasFallback = isFallback and true or false
+	isPrevForceOfNatureFallback = isFallback and true or false
 
-	if silent then
-		if activeForceOfNatureCastBarMsg then
-			self:StopCastBar(activeForceOfNatureCastBarMsg)
-			activeForceOfNatureCastBarMsg = nil
+	if isSilent then
+		if activeForceOfNatureCastBarText then
+			self:StopCastBar(activeForceOfNatureCastBarText)
+			activeForceOfNatureCastBarText = nil
 		end
 	else
-		local msg = CL.count:format(self:GetRename(1250316), forceOfNatureCount)
-		self:StopBar(msg)
-		self:Message(1250316, "yellow", msg)
+		local text = CL.count:format(self:GetRename(1250316), forceOfNatureCount)
+		self:StopBar(text)
+		self:Message(1250316, "yellow", text)
 		if offset < 9 then
-			self:CastBar(1250316, 10 - offset, msg)
-			activeForceOfNatureCastBarMsg = msg
+			self:CastBar(1250316, 10 - offset, text)
+			activeForceOfNatureCastBarText = text
 		end
 		forceOfNatureCount = forceOfNatureCount + 1
 		self:PlaySound(1250316, "long")
 	end
 
-	local nextForceOfNatureText = CL.count:format(self:GetRename(1250316), forceOfNatureCount)
-	self:Bar(1250316, 60.7 - offset, nextForceOfNatureText)
+	self:Bar(1250316, 60.7 - offset, CL.count:format(self:GetRename(1250316), forceOfNatureCount))
 	self:ScheduleCallback(1250316, 62.7 - offset, function() self:ForceOfNature(2.0, false, true) end)
 
 	extendWildSlashBar(10.0 - offset, now)
 end
 
-function mod:EntanglingRoots(offset, silent, isFallback)
+function mod:EntanglingRoots(offset, isSilent, isFallback)
 	offset = offset or 0
 	local now = GetTime()
 	prevEntanglingRoots = now - offset
-	prevEntanglingRootsWasFallback = isFallback and true or false
+	isPrevEntanglingRootsFallback = isFallback and true or false
 
-	if not silent then
-		local msg = CL.count:format(self:GetRename(1250381), entanglingRootsCount)
-		self:StopBar(msg)
-		self:Message(1250381, "orange", msg)
+	if not isSilent then
+		local text = CL.count:format(self:GetRename(1250381), entanglingRootsCount)
+		self:StopBar(text)
+		self:Message(1250381, "orange", text)
 		if not isFallback and offset < 2.5 then
-			self:CastBar(1250381, 3 - offset, msg)
-			activeCastBarMsg = msg
+			self:CastBar(1250381, 3 - offset, text)
+			activeCastBarText = text
 		end
 		entanglingRootsCount = entanglingRootsCount + 1
 		self:PlaySound(1250381, "alert")
 	end
 
-	local nextEntanglingRootsText = CL.count:format(self:GetRename(1250381), entanglingRootsCount)
-	self:Bar(1250381, 60.7 - offset, nextEntanglingRootsText)
+	self:Bar(1250381, 60.7 - offset, CL.count:format(self:GetRename(1250381), entanglingRootsCount))
 	self:ScheduleCallback(1250381, 62.7 - offset, function() self:EntanglingRoots(2.0, false, true) end)
 
 	if now - prevHeavensWrath > 10 then
 		local heavensWrathRemaining = 3.6 - offset
 		if heavensWrathRemaining > 0 then
-			local heavensWrathText = CL.count:format(self:GetRename(1250387), heavensWrathCount)
-			self:Bar(1250387, heavensWrathRemaining, heavensWrathText)
+			self:Bar(1250387, {heavensWrathRemaining, heavensWrathCount == 1 and 49.5 or 60.7}, CL.count:format(self:GetRename(1250387), heavensWrathCount))
 		end
 		self:ScheduleCallback(1250387, 5.6 - offset, function() self:HeavensWrath(2.0, false, true) end)
 	end
@@ -570,26 +569,25 @@ function mod:EntanglingRoots(offset, silent, isFallback)
 	extendWildSlashBar(5.6 - offset, now)
 end
 
-function mod:HeavensWrath(offset, silent, isFallback)
+function mod:HeavensWrath(offset, isSilent, isFallback)
 	offset = offset or 0
 	local now = GetTime()
 	prevHeavensWrath = now - offset
-	prevHeavensWrathWasFallback = isFallback and true or false
+	isPrevHeavensWrathFallback = isFallback and true or false
 
-	if not silent then
-		local msg = CL.count:format(self:GetRename(1250387), heavensWrathCount)
-		self:StopBar(msg)
-		self:Message(1250387, "red", msg)
+	if not isSilent then
+		local text = CL.count:format(self:GetRename(1250387), heavensWrathCount)
+		self:StopBar(text)
+		self:Message(1250387, "red", text)
 		if not isFallback and offset < 1.5 then
-			self:CastBar(1250387, 2 - offset, msg)
-			activeCastBarMsg = msg
+			self:CastBar(1250387, 2 - offset, text)
+			activeCastBarText = text
 		end
 		heavensWrathCount = heavensWrathCount + 1
 		self:PlaySound(1250387, "alarm")
 	end
 
-	local nextHeavensWrathText = CL.count:format(self:GetRename(1250387), heavensWrathCount)
-	self:Bar(1250387, 60.7 - offset, nextHeavensWrathText)
+	self:Bar(1250387, 60.7 - offset, CL.count:format(self:GetRename(1250387), heavensWrathCount))
 	self:ScheduleCallback(1250387, 62.7 - offset, function() self:HeavensWrath(2.0, false, true) end)
 
 	extendWildSlashBar(2.0 - offset, now)

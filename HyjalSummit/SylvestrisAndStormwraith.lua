@@ -15,9 +15,7 @@ mod:SetStage(1)
 
 local castCollector = {}
 local castSpellIDs = {}
-local activeCastStart = nil
-local activeCastUnits = {}
-local activeCastSpellID = nil
+local activeCast = { start = nil, units = {}, spellID = nil }
 local activeCastBarText = nil
 local chargedShotCount = 1
 local ricochetCount = 1
@@ -73,9 +71,7 @@ end
 function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
-	activeCastStart = nil
-	activeCastUnits = {}
-	activeCastSpellID = nil
+	activeCast = { start = nil, units = {}, spellID = nil }
 	activeCastBarText = nil
 	chargedShotCount = 1
 	ricochetCount = 1
@@ -88,10 +84,8 @@ function mod:OnEncounterStart()
 
 	self:SetStage(1)
 
-	local ricochetText = CL.count:format(self:GetRename(1272758), ricochetCount)
-	self:CDBar(1272758, {8.1, nil, 10}, ricochetText) -- Ricochet
-	local chargedShotText = CL.count:format(self:GetRename(1272771), chargedShotCount)
-	self:CDBar(1272771, {10.4, nil, 10}, chargedShotText) -- Charged Shot
+	self:CDBar(1272758, {8.1, nil, 10}, CL.count:format(self:GetRename(1272758), ricochetCount)) -- Ricochet
+	self:CDBar(1272771, {10.4, nil, 10}, CL.count:format(self:GetRename(1272771), chargedShotCount)) -- Charged Shot
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
@@ -106,12 +100,12 @@ end
 --
 
 local function getActiveCastUnit()
-	for trackedCastBarID, unit in next, activeCastUnits do
-		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
+	for trackedCastBarID, unit in next, activeCast.units do
+		local currentCastBarID = mod:UnitCastBarID(unit)
 		if currentCastBarID == trackedCastBarID then
 			return unit
 		else
-			activeCastUnits[trackedCastBarID] = nil
+			activeCast.units[trackedCastBarID] = nil
 			castCollector[trackedCastBarID] = nil
 			castSpellIDs[trackedCastBarID] = nil
 		end
@@ -123,11 +117,11 @@ local function clearCastEntry(castBarID)
 	local castStart = castCollector[castBarID]
 	castCollector[castBarID] = nil
 	castSpellIDs[castBarID] = nil
-	activeCastUnits[castBarID] = nil
-	if castStart and activeCastStart == castStart then
+	activeCast.units[castBarID] = nil
+	if castStart and activeCast.start == castStart then
 		if getActiveCastUnit() then return end
 		mod:CancelCallback(1272771)
-		if activeCastSpellID == 1272771 and prevChargedShotBeforeCast then
+		if activeCast.spellID == 1272771 and prevChargedShotBeforeCast then
 			if activeChargedShotNextBarText then
 				mod:StopBar(activeChargedShotNextBarText)
 				activeChargedShotNextBarText = nil
@@ -138,9 +132,7 @@ local function clearCastEntry(castBarID)
 		end
 		castCollector = {}
 		castSpellIDs = {}
-		activeCastStart = nil
-		activeCastUnits = {}
-		activeCastSpellID = nil
+		activeCast = { start = nil, units = {}, spellID = nil }
 		if activeCastBarText then
 			mod:StopCastBar(activeCastBarText)
 			activeCastBarText = nil
@@ -178,21 +170,21 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	end
 
 	if not castGUID then
-		if activeCastStart and now - activeCastStart < 4.5 then
-			castCollector[castBarID] = activeCastStart
-			castSpellIDs[castBarID] = activeCastSpellID
-			activeCastUnits[castBarID] = unit
+		if activeCast.start and now - activeCast.start < 4.5 then
+			castCollector[castBarID] = activeCast.start
+			castSpellIDs[castBarID] = activeCast.spellID
+			activeCast.units[castBarID] = unit
 		end
 		return
 	end
 
-	if activeCastStart then
-		if now - activeCastStart < 0.8 then
-			castCollector[castBarID] = activeCastStart
-			castSpellIDs[castBarID] = activeCastSpellID
-			activeCastUnits[castBarID] = unit
+	if activeCast.start then
+		if now - activeCast.start < 0.8 then
+			castCollector[castBarID] = activeCast.start
+			castSpellIDs[castBarID] = activeCast.spellID
+			activeCast.units[castBarID] = unit
 			return
-		elseif activeCastSpellID and ((prevChargedShot > 0 and now - prevChargedShot < 3.9) or (prevRicochet > 0 and now - prevRicochet < 1.9)) then
+		elseif activeCast.spellID and ((prevChargedShot > 0 and now - prevChargedShot < 3.9) or (prevRicochet > 0 and now - prevRicochet < 1.9)) then
 			return
 		end
 	end
@@ -200,20 +192,18 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	self:CancelCallback(1272771)
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
-	activeCastStart = now
-	activeCastUnits = { [castBarID] = unit }
-	activeCastSpellID = nil
+	activeCast = { start = now, units = { [castBarID] = unit }, spellID = nil }
 	activeCastBarText = nil
 	prevChargedShotBeforeCast = nil
 	activeChargedShotNextBarText = nil
 
 	if (prevChargedShot > 0 and now - prevChargedShot < 13.8) or now - stageStartTime < 10.0 then
 		castSpellIDs[castBarID] = 1272758
-		activeCastSpellID = 1272758
+		activeCast.spellID = 1272758
 		self:Ricochet(0, unit)
 	elseif prevRicochet > 0 and now - prevRicochet < 7.9 then
 		castSpellIDs[castBarID] = 1272771
-		activeCastSpellID = 1272771
+		activeCast.spellID = 1272771
 		self:ChargedShot(0, unit)
 	else
 		self:ScheduleCallback(1272771, 2.5, function() self:CheckChargedShot() end)
@@ -221,22 +211,20 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 end
 
 function mod:CheckChargedShot()
-	if not activeCastStart or activeCastSpellID then return end
+	if not activeCast.start or activeCast.spellID then return end
 	local activeUnit = getActiveCastUnit()
 	if not activeUnit then
 		castCollector = {}
 		castSpellIDs = {}
-		activeCastStart = nil
-		activeCastUnits = {}
-		activeCastSpellID = nil
+		activeCast = { start = nil, units = {}, spellID = nil }
 		activeCastBarText = nil
 		return
 	end
-	activeCastSpellID = 1272771
-	for trackedCastBarID in next, activeCastUnits do
+	activeCast.spellID = 1272771
+	for trackedCastBarID in next, activeCast.units do
 		castSpellIDs[trackedCastBarID] = 1272771
 	end
-	local elapsed = GetTime() - activeCastStart
+	local elapsed = GetTime() - activeCast.start
 	self:ChargedShot(elapsed, activeUnit)
 end
 
@@ -244,20 +232,18 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 	local castStart = castCollector[castBarID]
 	local classifiedSpellID = castSpellIDs[castBarID]
-	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
+	if activeCast.units[castBarID] or (castStart and activeCast.start == castStart) then
 		self:CancelCallback(1272771)
 		castCollector = {}
 		castSpellIDs = {}
-		activeCastStart = nil
-		activeCastUnits = {}
-		activeCastSpellID = nil
+		activeCast = { start = nil, units = {}, spellID = nil }
 		activeCastBarText = nil
 		prevChargedShotBeforeCast = nil
 		activeChargedShotNextBarText = nil
 	else
 		castCollector[castBarID] = nil
 		castSpellIDs[castBarID] = nil
-		activeCastUnits[castBarID] = nil
+		activeCast.units[castBarID] = nil
 	end
 
 	if castStart and not classifiedSpellID then
@@ -285,9 +271,7 @@ function mod:Stage2(transitionTime)
 
 	castCollector = {}
 	castSpellIDs = {}
-	activeCastStart = nil
-	activeCastUnits = {}
-	activeCastSpellID = nil
+	activeCast = { start = nil, units = {}, spellID = nil }
 	prevChargedShotBeforeCast = nil
 	activeChargedShotNextBarText = nil
 	if activeCastBarText then
@@ -298,28 +282,24 @@ function mod:Stage2(transitionTime)
 	self:StopBar(CL.count:format(self:GetRename(1272758), ricochetCount))
 	self:StopBar(CL.count:format(self:GetRename(1272771), chargedShotCount))
 
-	local stageText = self:GetRename("stages", 1)
-	self:Message("stages", "cyan", stageText, false)
+	self:Message("stages", "cyan", self:GetRename("stages", 1), false)
 	self:PlaySound("stages", "long")
 end
 
-function mod:Stage3(fromCast, transitionTime)
+function mod:Stage3(isFromCast, transitionTime)
 	self:SetStage(3)
 	local now = GetTime()
-	stageStartTime = fromCast and (now - 10.5) or transitionTime or now
+	stageStartTime = isFromCast and (now - 10.5) or transitionTime or now
 	self:UnregisterEvent("UNIT_FLAGS")
 	self:UnregisterEvent("CHAT_MSG_MONSTER_YELL")
 
-	local stageText = self:GetRename("stages", 2)
-	self:Message("stages", "cyan", stageText, false)
+	self:Message("stages", "cyan", self:GetRename("stages", 2), false)
 	self:PlaySound("stages", "long")
 
-	if not fromCast then
+	if not isFromCast then
 		local stageElapsedSeconds = now - stageStartTime
-		local ricochetText = CL.count:format(self:GetRename(1272758), ricochetCount)
-		self:CDBar(1272758, {8.1 - stageElapsedSeconds, nil, 10}, ricochetText) -- Ricochet
-		local chargedShotText = CL.count:format(self:GetRename(1272771), chargedShotCount)
-		self:CDBar(1272771, {10.4 - stageElapsedSeconds, nil, 10}, chargedShotText) -- Charged Shot
+		self:CDBar(1272758, {8.1 - stageElapsedSeconds, nil, 10}, CL.count:format(self:GetRename(1272758), ricochetCount)) -- Ricochet
+		self:CDBar(1272771, {10.4 - stageElapsedSeconds, nil, 10}, CL.count:format(self:GetRename(1272771), chargedShotCount)) -- Charged Shot
 	end
 end
 
@@ -327,21 +307,21 @@ function mod:ChargedShot(elapsed, unit)
 	elapsed = elapsed or 0
 	local now = GetTime()
 	if prevChargedShot > 0 and now - prevChargedShot < 12 then return end
-	local savedPrev = prevChargedShot
+	local savedPrevChargedShot = prevChargedShot
 	prevChargedShot = now - elapsed
 
-	local msg = CL.count:format(self:GetRename(1272771), chargedShotCount)
-	self:StopBar(msg)
-	self:SecretTargetMessage(1272771, "purple", unit, msg)
+	local chargedShotText = CL.count:format(self:GetRename(1272771), chargedShotCount)
+	self:StopBar(chargedShotText)
+	self:SecretTargetMessage(1272771, "purple", unit, chargedShotText)
 	chargedShotCount = chargedShotCount + 1
 	local nextChargedShotText = CL.count:format(self:GetRename(1272771), chargedShotCount)
 	self:CDBar(1272771, {14.1 - elapsed, nil, 10}, nextChargedShotText)
 	local remainingCastSeconds = 4 - elapsed
 	if remainingCastSeconds > 0.3 then
-		prevChargedShotBeforeCast = savedPrev
-		activeCastBarText = msg
+		prevChargedShotBeforeCast = savedPrevChargedShot
+		activeCastBarText = chargedShotText
 		activeChargedShotNextBarText = nextChargedShotText
-		self:CastBar(1272771, remainingCastSeconds, msg)
+		self:CastBar(1272771, remainingCastSeconds, chargedShotText)
 	end
 	self:PlaySound(1272771, "warning")
 end
@@ -352,16 +332,15 @@ function mod:Ricochet(elapsed, unit)
 	if prevRicochet > 0 and now - prevRicochet < 6 then return end
 	prevRicochet = now - elapsed
 
-	local msg = CL.count:format(self:GetRename(1272758), ricochetCount)
-	self:StopBar(msg)
-	self:SecretTargetMessage(1272758, "red", unit, msg)
+	local ricochetText = CL.count:format(self:GetRename(1272758), ricochetCount)
+	self:StopBar(ricochetText)
+	self:SecretTargetMessage(1272758, "red", unit, ricochetText)
 	local remainingCastSeconds = 2 - elapsed
 	if remainingCastSeconds > 0.3 then
-		self:CastBar(1272758, remainingCastSeconds, msg)
-		activeCastBarText = msg
+		self:CastBar(1272758, remainingCastSeconds, ricochetText)
+		activeCastBarText = ricochetText
 	end
 	ricochetCount = ricochetCount + 1
-	local nextRicochetText = CL.count:format(self:GetRename(1272758), ricochetCount)
-	self:CDBar(1272758, {8.1 - elapsed, nil, 10}, nextRicochetText)
+	self:CDBar(1272758, {8.1 - elapsed, nil, 10}, CL.count:format(self:GetRename(1272758), ricochetCount))
 	self:PlaySound(1272758, "alert")
 end

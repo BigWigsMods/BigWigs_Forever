@@ -18,9 +18,11 @@ local HOWLING_WIND_CHECK_CALLBACK_ID = 2
 
 local castCollector = {}
 local castSpellIDs = {}
-local activeCastStart = nil
-local activeCastUnits = {}
-local activeCastSpellID = nil
+local activeCast = {
+	start = nil,
+	units = {},
+	spellID = nil,
+}
 local activeCastBarText = nil
 local multiShotCount = 1
 local multiShotCountInStage = 0
@@ -31,6 +33,7 @@ local howlingWindCountInStage = 0
 local pierceArmorCount = 1
 local pierceArmorCountInStage = 0
 local serratedBarbCount = 1
+local serratedBarbCountInStage = 0
 local prevMultiShot = 0
 local prevMultiShotWasFallback = false
 local prevMultiShotChannel = 0
@@ -39,7 +42,6 @@ local nextFreezingArrowTime = 0
 local prevHowlingWind = 0
 local prevHowlingWindWasFallback = false
 local prevSerratedBarb = 0
-local prevSerratedBarbStage = 1
 local nextSerratedBarbTime = 0
 local stageStartTime = 0
 
@@ -104,9 +106,11 @@ end
 function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
-	activeCastStart = nil
-	activeCastUnits = {}
-	activeCastSpellID = nil
+	activeCast = {
+		start = nil,
+		units = {},
+		spellID = nil,
+	}
 	activeCastBarText = nil
 	multiShotCount = 1
 	multiShotCountInStage = 0
@@ -117,6 +121,7 @@ function mod:OnEncounterStart()
 	pierceArmorCount = 1
 	pierceArmorCountInStage = 0
 	serratedBarbCount = 1
+	serratedBarbCountInStage = 0
 	prevMultiShot = 0
 	prevMultiShotWasFallback = false
 	prevMultiShotChannel = 0
@@ -125,22 +130,18 @@ function mod:OnEncounterStart()
 	prevHowlingWind = 0
 	prevHowlingWindWasFallback = false
 	prevSerratedBarb = 0
-	prevSerratedBarbStage = 1
 	nextSerratedBarbTime = 0
 	stageStartTime = GetTime()
 
 	self:SetStage(1)
-	self:Berserk(270)
+	self:Berserk(270, true)
 
-	local serratedBarbText = CL.count:format(self:GetRename(1287976), serratedBarbCount)
-	local multiShotText = CL.count:format(self:GetRename(1288961), multiShotCount)
-	local frostedText = self:GetRename("stages", 2)
-	self:CDBar(1287976, 5.7, serratedBarbText) -- Serrated Barb
-	self:Bar(1288961, 10.9, multiShotText) -- Multi-Shot
-	self:Bar("stages", 46.0, frostedText, 1294274)
+	self:CDBar(1287976, 10.5, CL.count:format(self:GetRename(1287976), serratedBarbCount)) -- Serrated Barb
+	self:CDBar(1288961, 10.0, CL.count:format(self:GetRename(1288961), multiShotCount)) -- Multi-Shot
+	self:Bar("stages", 46.0, self:GetRename("stages", 2), 1294274)
 
 	self:ScheduleCallback(1288961, 14.5, function() self:MultiShot(3.6, true) end)
-	self:ScheduleCallback(STAGE_CALLBACK_ID, 46.0, function() self:FrostedArmaments() end)
+	self:ScheduleCallback(STAGE_CALLBACK_ID, 46.6, function() self:FrostedArmaments() end)
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
@@ -148,6 +149,7 @@ function mod:OnEncounterStart()
 	self:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
 	self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START")
 	self:RegisterEvent("CHAT_MSG_MONSTER_EMOTE")
+	self:RegisterEvent("CHAT_MSG_MONSTER_YELL")
 end
 
 --------------------------------------------------------------------------------
@@ -155,12 +157,12 @@ end
 --
 
 local function getActiveCastUnit()
-	for trackedCastBarID, unit in next, activeCastUnits do
-		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
+	for trackedCastBarID, unit in next, activeCast.units do
+		local currentCastBarID = mod:UnitCastBarID(unit)
 		if currentCastBarID == trackedCastBarID then
 			return unit
 		else
-			activeCastUnits[trackedCastBarID] = nil
+			activeCast.units[trackedCastBarID] = nil
 			castCollector[trackedCastBarID] = nil
 			castSpellIDs[trackedCastBarID] = nil
 		end
@@ -172,15 +174,17 @@ local function clearCastEntry(castBarID)
 	local castStart = castCollector[castBarID]
 	castCollector[castBarID] = nil
 	castSpellIDs[castBarID] = nil
-	activeCastUnits[castBarID] = nil
-	if castStart and activeCastStart == castStart then
+	activeCast.units[castBarID] = nil
+	if castStart and activeCast.start == castStart then
 		if getActiveCastUnit() then return end
 		mod:CancelCallback(HOWLING_WIND_CHECK_CALLBACK_ID)
 		castCollector = {}
 		castSpellIDs = {}
-		activeCastStart = nil
-		activeCastUnits = {}
-		activeCastSpellID = nil
+		activeCast = {
+			start = nil,
+			units = {},
+			spellID = nil,
+		}
 		if activeCastBarText then
 			mod:StopCastBar(activeCastBarText)
 			activeCastBarText = nil
@@ -190,9 +194,19 @@ end
 
 function mod:CHAT_MSG_MONSTER_EMOTE()
 	self:UnregisterEvent("CHAT_MSG_MONSTER_EMOTE")
-	local msg = self:GetRename(1288972)
-	self:Message(1288972, "red", msg)
+	self:Message(1288972, "red", self:GetRename(1288972))
 	self:PlaySound(1288972, "long")
+end
+
+function mod:CHAT_MSG_MONSTER_YELL()
+	local now = GetTime()
+	if now - stageStartTime >= 44.5 then
+		if self:GetStage() == 1 then
+			self:FrostedArmaments()
+		else
+			self:FieryArmaments()
+		end
+	end
 end
 
 function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
@@ -200,60 +214,60 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	local now = GetTime()
 	if not castGUID then
-		if activeCastStart and now - activeCastStart < 3.5 then
-			castCollector[castBarID] = activeCastStart
-			castSpellIDs[castBarID] = activeCastSpellID
-			activeCastUnits[castBarID] = unit
+		if activeCast.start and now - activeCast.start < 3.5 then
+			castCollector[castBarID] = activeCast.start
+			castSpellIDs[castBarID] = activeCast.spellID
+			activeCast.units[castBarID] = unit
 		end
 		return
 	end
 
-	if activeCastStart and now - activeCastStart < 0.8 then
-		castCollector[castBarID] = activeCastStart
-		castSpellIDs[castBarID] = activeCastSpellID
-		activeCastUnits[castBarID] = unit
+	if activeCast.start and now - activeCast.start < 0.8 then
+		castCollector[castBarID] = activeCast.start
+		castSpellIDs[castBarID] = activeCast.spellID
+		activeCast.units[castBarID] = unit
 		return
 	end
 
 	self:CancelCallback(HOWLING_WIND_CHECK_CALLBACK_ID)
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
-	activeCastStart = now
-	activeCastUnits = { [castBarID] = unit }
-	activeCastSpellID = nil
+	activeCast = {
+		start = now,
+		units = { [castBarID] = unit },
+		spellID = nil,
+	}
 	activeCastBarText = nil
 
 	local stage = self:GetStage()
 	local stageElapsedSeconds = now - stageStartTime
 	if stage == 1 then
 		local canCastMultiShot = (multiShotCountInStage == 0 and stageElapsedSeconds >= 6.5 and stageElapsedSeconds <= 15.0) or (multiShotCountInStage == 1 and now - prevMultiShot >= 19.5)
-		local serratedBarbMinCooldown = prevSerratedBarbStage == 2 and 19.8 or 30.0
-		local canCastSerratedBarb = prevSerratedBarb == 0 or now - prevSerratedBarb >= serratedBarbMinCooldown
+		local canCastSerratedBarb = serratedBarbCountInStage == 0 and (prevSerratedBarb == 0 or now - prevSerratedBarb >= 19.8)
 		if canCastMultiShot and not canCastSerratedBarb then
 			castSpellIDs[castBarID] = 1288961
-			activeCastSpellID = 1288961
+			activeCast.spellID = 1288961
 			self:MultiShot(0, false)
 		elseif canCastSerratedBarb and not canCastMultiShot then
 			castSpellIDs[castBarID] = 1287976
-			activeCastSpellID = 1287976
+			activeCast.spellID = 1287976
 			self:SerratedBarb(0)
 		end
 	else
 		local canCastHowlingWind = (howlingWindCountInStage == 0 and stageElapsedSeconds >= 6.5 and stageElapsedSeconds <= 14.5) or (howlingWindCountInStage == 1 and now - prevHowlingWind >= 27.5 and stageElapsedSeconds >= 34.5)
 		local canCastFreezingArrow = (freezingArrowCountInStage == 0 and stageElapsedSeconds >= 2.5 and stageElapsedSeconds <= 18.0) or (freezingArrowCountInStage >= 1 and freezingArrowCountInStage < 3 and now - prevFreezingArrow >= 15.5)
-		local serratedBarbMinCooldown = prevSerratedBarbStage == 1 and 30.0 or 19.8
-		local canCastSerratedBarb = stageElapsedSeconds >= 11.5 and (prevSerratedBarb == 0 or now - prevSerratedBarb >= serratedBarbMinCooldown)
+		local canCastSerratedBarb = (serratedBarbCountInStage == 0 and stageElapsedSeconds >= 13.5 and stageElapsedSeconds <= 21.0) or (serratedBarbCountInStage == 1 and now - prevSerratedBarb >= 19.8)
 		if canCastHowlingWind and not canCastFreezingArrow and not canCastSerratedBarb then
 			castSpellIDs[castBarID] = 1285990
-			activeCastSpellID = 1285990
+			activeCast.spellID = 1285990
 			self:HowlingWind(0, false)
 		elseif canCastFreezingArrow and not canCastHowlingWind and not canCastSerratedBarb then
 			castSpellIDs[castBarID] = 1288850
-			activeCastSpellID = 1288850
+			activeCast.spellID = 1288850
 			self:FreezingArrow(0)
 		elseif canCastSerratedBarb and not canCastHowlingWind and not canCastFreezingArrow then
 			castSpellIDs[castBarID] = 1287976
-			activeCastSpellID = 1287976
+			activeCast.spellID = 1287976
 			self:SerratedBarb(0)
 		else
 			self:ScheduleCallback(HOWLING_WIND_CHECK_CALLBACK_ID, 1.2, function() self:CheckHowlingWindCast() end)
@@ -266,18 +280,20 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	local castStart = castCollector[castBarID]
 	if not castStart then return end
 	local classifiedSpellID = castSpellIDs[castBarID]
-	if activeCastUnits[castBarID] or (activeCastStart and activeCastStart == castStart) then
+	if activeCast.units[castBarID] or (activeCast.start and activeCast.start == castStart) then
 		self:CancelCallback(HOWLING_WIND_CHECK_CALLBACK_ID)
 		castCollector = {}
 		castSpellIDs = {}
-		activeCastStart = nil
-		activeCastUnits = {}
-		activeCastSpellID = nil
+		activeCast = {
+			start = nil,
+			units = {},
+			spellID = nil,
+		}
 		activeCastBarText = nil
 	else
 		castCollector[castBarID] = nil
 		castSpellIDs[castBarID] = nil
-		activeCastUnits[castBarID] = nil
+		activeCast.units[castBarID] = nil
 	end
 	if classifiedSpellID then return end
 
@@ -330,27 +346,28 @@ function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit)
 	end
 	if now - prevMultiShotChannel > 6 then
 		prevMultiShotChannel = now
-		local msg = CL.count:format(self:GetRename(1288961), multiShotCount - 1)
-		self:CastBar(1288961, 4.0, msg)
+		self:CastBar(1288961, 4.0, CL.count:format(self:GetRename(1288961), multiShotCount - 1))
 	end
 end
 
 function mod:CheckHowlingWindCast()
-	if not activeCastStart or activeCastSpellID or self:GetStage() ~= 2 then return end
+	if not activeCast.start or activeCast.spellID or self:GetStage() ~= 2 then return end
 	if not getActiveCastUnit() then
 		castCollector = {}
 		castSpellIDs = {}
-		activeCastStart = nil
-		activeCastUnits = {}
-		activeCastSpellID = nil
+		activeCast = {
+			start = nil,
+			units = {},
+			spellID = nil,
+		}
 		activeCastBarText = nil
 		return
 	end
-	activeCastSpellID = 1285990
-	for trackedCastBarID in next, activeCastUnits do
+	activeCast.spellID = 1285990
+	for trackedCastBarID in next, activeCast.units do
 		castSpellIDs[trackedCastBarID] = 1285990
 	end
-	local elapsed = GetTime() - activeCastStart
+	local elapsed = GetTime() - activeCast.start
 	self:HowlingWind(elapsed, false)
 end
 
@@ -360,16 +377,17 @@ function mod:SerratedBarb(offset)
 	if now - prevSerratedBarb < 10 then return end
 	prevSerratedBarb = now - offset
 
-	local msg = CL.count:format(self:GetRename(1287976), serratedBarbCount)
-	self:StopBar(msg)
-	self:Message(1287976, "red", msg)
+	local serratedBarbText = CL.count:format(self:GetRename(1287976), serratedBarbCount)
+	self:StopBar(serratedBarbText)
+	self:Message(1287976, "red", serratedBarbText)
 	serratedBarbCount = serratedBarbCount + 1
-	local nextSerratedBarbText = CL.count:format(self:GetRename(1287976), serratedBarbCount)
-	local stage = self:GetStage()
-	prevSerratedBarbStage = stage
-	local serratedBarbCooldown = stage == 1 and 31.5 or 20.6
-	nextSerratedBarbTime = prevSerratedBarb + serratedBarbCooldown
-	self:CDBar(1287976, serratedBarbCooldown - offset, nextSerratedBarbText)
+	serratedBarbCountInStage = serratedBarbCountInStage + 1
+	if self:GetStage() == 2 then
+		nextSerratedBarbTime = prevSerratedBarb + 20.5
+		self:CDBar(1287976, 20.5 - offset, CL.count:format(self:GetRename(1287976), serratedBarbCount))
+	else
+		nextSerratedBarbTime = 0
+	end
 	self:PlaySound(1287976, "alert")
 end
 
@@ -383,8 +401,7 @@ function mod:MultiShot(offset, isFallback)
 			prevMultiShotWasFallback = false
 			if multiShotCountInStage == 1 then
 				local remainingSeconds = 20.6 - offset
-				local nextMultiShotText = CL.count:format(self:GetRename(1288961), multiShotCount)
-				self:Bar(1288961, remainingSeconds, nextMultiShotText)
+				self:Bar(1288961, remainingSeconds, CL.count:format(self:GetRename(1288961), multiShotCount))
 				self:ScheduleCallback(1288961, remainingSeconds + 2.5, function() self:MultiShot(2.5, true) end)
 			end
 		end
@@ -393,21 +410,20 @@ function mod:MultiShot(offset, isFallback)
 	prevMultiShot = now - offset
 	prevMultiShotWasFallback = isFallback and true or false
 
-	local msg = CL.count:format(self:GetRename(1288961), multiShotCount)
-	self:StopBar(msg)
-	self:Message(1288961, "yellow", msg)
+	local multiShotText = CL.count:format(self:GetRename(1288961), multiShotCount)
+	self:StopBar(multiShotText)
+	self:Message(1288961, "yellow", multiShotText)
 	multiShotCount = multiShotCount + 1
 	multiShotCountInStage = multiShotCountInStage + 1
 	if multiShotCountInStage == 1 then
 		local remainingSeconds = 20.6 - offset
-		local nextMultiShotText = CL.count:format(self:GetRename(1288961), multiShotCount)
-		self:Bar(1288961, remainingSeconds, nextMultiShotText)
+		self:Bar(1288961, remainingSeconds, CL.count:format(self:GetRename(1288961), multiShotCount))
 		self:ScheduleCallback(1288961, remainingSeconds + 2.5, function() self:MultiShot(2.5, true) end)
 	end
 	self:PlaySound(1288961, "alert")
 end
 
-function mod:FieryArmaments(fromLateCast)
+function mod:FieryArmaments(isFromLateCast)
 	self:CancelCallback(1285990)
 	self:CancelCallback(1288908)
 	self:CancelCallback(HOWLING_WIND_CHECK_CALLBACK_ID)
@@ -418,15 +434,10 @@ function mod:FieryArmaments(fromLateCast)
 	end
 	nextFreezingArrowTime = 0
 
-	local freezingArrowText = CL.count:format(self:GetRename(1288850), freezingArrowCount)
-	local howlingWindText = CL.count:format(self:GetRename(1285990), howlingWindCount)
-	local pierceArmorText = CL.count:format(self:GetRename(1288908), pierceArmorCount)
-	local serratedBarbText = CL.count:format(self:GetRename(1287976), serratedBarbCount)
 	local fieryText = self:GetRename("stages", 1)
-	local frostedText = self:GetRename("stages", 2)
-	self:StopBar(freezingArrowText)
-	self:StopBar(howlingWindText)
-	self:StopBar(pierceArmorText)
+	self:StopBar(CL.count:format(self:GetRename(1288850), freezingArrowCount))
+	self:StopBar(CL.count:format(self:GetRename(1285990), howlingWindCount))
+	self:StopBar(CL.count:format(self:GetRename(1288908), pierceArmorCount))
 	if pierceArmorCountInStage == 1 then
 		pierceArmorCount = pierceArmorCount + 1
 	end
@@ -435,74 +446,69 @@ function mod:FieryArmaments(fromLateCast)
 
 	self:SetStage(1)
 	local now = GetTime()
-	stageStartTime = fromLateCast and (now - 12.0) or now
+	stageStartTime = isFromLateCast and (now - 12.0) or now
 	multiShotCountInStage = 0
+	serratedBarbCountInStage = 0
 	prevHowlingWindWasFallback = false
 
 	self:Message("stages", "cyan", fieryText, 1294270)
 	self:PlaySound("stages", "long")
 
-	local nextStageDelay = fromLateCast and 34.1 or 46.1
-	self:Bar("stages", nextStageDelay, frostedText, 1294274)
-	self:ScheduleCallback(STAGE_CALLBACK_ID, nextStageDelay, function() self:FrostedArmaments() end)
+	local nextStageDelay = isFromLateCast and 34.1 or 46.1
+	self:Bar("stages", nextStageDelay, self:GetRename("stages", 2), 1294274)
+	self:ScheduleCallback(STAGE_CALLBACK_ID, nextStageDelay + 0.5, function() self:FrostedArmaments() end)
 
-	if not fromLateCast then
-		local multiShotText = CL.count:format(self:GetRename(1288961), multiShotCount)
-		self:Bar(1288961, 10.9, multiShotText) -- Multi-Shot
+	if not isFromLateCast then
+		self:CDBar(1288961, 10.0, CL.count:format(self:GetRename(1288961), multiShotCount)) -- Multi-Shot
 		self:ScheduleCallback(1288961, 14.5, function() self:MultiShot(3.6, true) end)
-		if prevSerratedBarb > 0 and nextSerratedBarbTime - now < 5.6 then
-			local serratedBarbMaxTime = prevSerratedBarbStage == 1 and 31.5 or 20.6
-			nextSerratedBarbTime = now + 5.6
-			self:CDBar(1287976, {5.6, serratedBarbMaxTime}, serratedBarbText)
+		if nextSerratedBarbTime > now then
+			if nextSerratedBarbTime - now < 10.8 then
+				nextSerratedBarbTime = now + 10.8
+				self:CDBar(1287976, {10.8, 20.5}, CL.count:format(self:GetRename(1287976), serratedBarbCount))
+			end
+		else
+			nextSerratedBarbTime = now + 10.8
+			self:CDBar(1287976, 10.8, CL.count:format(self:GetRename(1287976), serratedBarbCount))
 		end
 	end
 end
 
-function mod:FrostedArmaments(fromLateCast)
+function mod:FrostedArmaments(isFromLateCast)
 	self:CancelCallback(1288961)
 	self:CancelCallback(HOWLING_WIND_CHECK_CALLBACK_ID)
 	nextFreezingArrowTime = 0
 
-	local multiShotText = CL.count:format(self:GetRename(1288961), multiShotCount)
-	local serratedBarbText = CL.count:format(self:GetRename(1287976), serratedBarbCount)
-	local fieryText = self:GetRename("stages", 1)
 	local frostedText = self:GetRename("stages", 2)
-	self:StopBar(multiShotText)
+	self:StopBar(CL.count:format(self:GetRename(1288961), multiShotCount))
 	self:StopBar(frostedText)
 
 	self:SetStage(2)
 	local now = GetTime()
-	stageStartTime = fromLateCast and (now - 8.1) or now
+	stageStartTime = isFromLateCast and (now - 8.1) or now
 	freezingArrowCountInStage = 0
 	howlingWindCountInStage = 0
 	pierceArmorCountInStage = 0
+	serratedBarbCountInStage = 0
 	prevMultiShotWasFallback = false
 
 	self:Message("stages", "cyan", frostedText, 1294274)
 	self:PlaySound("stages", "long")
 
-	local nextStageDelay = fromLateCast and 38.0 or 46.1
-	self:Bar("stages", nextStageDelay, fieryText, 1294270)
-	self:ScheduleCallback(STAGE_CALLBACK_ID, nextStageDelay, function() self:FieryArmaments() end)
+	local nextStageDelay = isFromLateCast and 38.0 or 46.1
+	self:Bar("stages", nextStageDelay, self:GetRename("stages", 1), 1294270)
+	self:ScheduleCallback(STAGE_CALLBACK_ID, nextStageDelay + 0.5, function() self:FieryArmaments() end)
 
-	if not fromLateCast then
-		local freezingArrowText = CL.count:format(self:GetRename(1288850), freezingArrowCount)
-		local howlingWindText = CL.count:format(self:GetRename(1285990), howlingWindCount)
-		local pierceArmorText = CL.count:format(self:GetRename(1288908), pierceArmorCount)
+	if not isFromLateCast then
+		self:CDBar(1288850, 5.6, CL.count:format(self:GetRename(1288850), freezingArrowCount)) -- Freezing Arrow
 
-		self:CDBar(1288850, 5.7, freezingArrowText) -- Freezing Arrow
-
-		self:Bar(1285990, 10.9, howlingWindText) -- Howling Wind
+		self:CDBar(1285990, 10.0, CL.count:format(self:GetRename(1285990), howlingWindCount)) -- Howling Wind
 		self:ScheduleCallback(1285990, 13.5, function() self:HowlingWind(2.6, true) end)
 
-		self:Bar(1288908, 15.8, pierceArmorText) -- Pierce Armor
+		self:Bar(1288908, 15.8, CL.count:format(self:GetRename(1288908), pierceArmorCount)) -- Pierce Armor
 		self:ScheduleCallback(1288908, 15.8, function() self:PierceArmor() end)
 
-		if prevSerratedBarb > 0 and nextSerratedBarbTime - now < 15.7 then
-			local serratedBarbMaxTime = prevSerratedBarbStage == 1 and 31.5 or 20.6
-			nextSerratedBarbTime = now + 15.7
-			self:CDBar(1287976, {15.7, serratedBarbMaxTime}, serratedBarbText)
-		end
+		nextSerratedBarbTime = now + 15.2
+		self:CDBar(1287976, 15.2, CL.count:format(self:GetRename(1287976), serratedBarbCount)) -- Serrated Barb
 	end
 end
 
@@ -512,21 +518,19 @@ function mod:FreezingArrow(offset)
 	if now - prevFreezingArrow < 10 then return end
 	prevFreezingArrow = now - offset
 
-	local msg = CL.count:format(self:GetRename(1288850), freezingArrowCount)
-	self:StopBar(msg)
-	self:Message(1288850, "cyan", msg)
+	local freezingArrowText = CL.count:format(self:GetRename(1288850), freezingArrowCount)
+	self:StopBar(freezingArrowText)
+	self:Message(1288850, "cyan", freezingArrowText)
 	self:PlaySound(1288850, "info")
 
 	freezingArrowCount = freezingArrowCount + 1
 	freezingArrowCountInStage = freezingArrowCountInStage + 1
 	if freezingArrowCountInStage == 1 then
-		local nextFreezingArrowText = CL.count:format(self:GetRename(1288850), freezingArrowCount)
-		self:CDBar(1288850, 17.0 - offset, nextFreezingArrowText)
+		self:CDBar(1288850, 16.0 - offset, CL.count:format(self:GetRename(1288850), freezingArrowCount))
 	elseif freezingArrowCountInStage == 2 then
-		local nextFreezingArrowText = CL.count:format(self:GetRename(1288850), freezingArrowCount)
-		local freezingArrowCooldown = 17.0 - offset
+		local freezingArrowCooldown = 16.0 - offset
 		nextFreezingArrowTime = now + freezingArrowCooldown
-		self:CDBar(1288850, freezingArrowCooldown, nextFreezingArrowText)
+		self:CDBar(1288850, freezingArrowCooldown, CL.count:format(self:GetRename(1288850), freezingArrowCount))
 	else
 		nextFreezingArrowTime = 0
 	end
@@ -541,21 +545,18 @@ function mod:HowlingWind(offset, isFallback)
 			prevHowlingWind = now - offset
 			prevHowlingWindWasFallback = false
 			if offset < 2.8 then
-				local msg = CL.count:format(self:GetRename(1285990), howlingWindCount - 1)
-				self:CastBar(1285990, 3.0 - offset, msg)
-				activeCastBarText = msg
+				local howlingWindText = CL.count:format(self:GetRename(1285990), howlingWindCount - 1)
+				self:CastBar(1285990, 3.0 - offset, howlingWindText)
+				activeCastBarText = howlingWindText
 			end
 			if howlingWindCountInStage == 1 then
-				local remainingSeconds = 29.1 - offset
-				local nextHowlingWindText = CL.count:format(self:GetRename(1285990), howlingWindCount)
-				self:Bar(1285990, remainingSeconds, nextHowlingWindText)
-				self:ScheduleCallback(1285990, remainingSeconds + 2.5, function() self:HowlingWind(2.5, true) end)
+				self:CDBar(1285990, 28.0 - offset, CL.count:format(self:GetRename(1285990), howlingWindCount))
+				self:ScheduleCallback(1285990, 31.6 - offset, function() self:HowlingWind(2.5, true) end)
 			elseif howlingWindCountInStage == 2 then
-				local postHowlingWindDelay = 3.6 - offset
+				local postHowlingWindDelay = 3.0 - offset
 				if postHowlingWindDelay > 0 and freezingArrowCountInStage == 2 and nextFreezingArrowTime > 0 and nextFreezingArrowTime - now < postHowlingWindDelay then
-					local nextFreezingArrowText = CL.count:format(self:GetRename(1288850), freezingArrowCount)
 					nextFreezingArrowTime = now + postHowlingWindDelay
-					self:CDBar(1288850, {postHowlingWindDelay, 17.0}, nextFreezingArrowText)
+					self:CDBar(1288850, {postHowlingWindDelay, 16.0}, CL.count:format(self:GetRename(1288850), freezingArrowCount))
 				end
 			end
 		end
@@ -564,43 +565,39 @@ function mod:HowlingWind(offset, isFallback)
 	prevHowlingWind = now - offset
 	prevHowlingWindWasFallback = isFallback and true or false
 
-	local msg = CL.count:format(self:GetRename(1285990), howlingWindCount)
-	self:StopBar(msg)
-	self:Message(1285990, "orange", msg)
+	local howlingWindText = CL.count:format(self:GetRename(1285990), howlingWindCount)
+	self:StopBar(howlingWindText)
+	self:Message(1285990, "orange", howlingWindText)
 	if not isFallback and offset < 2.8 then
-		self:CastBar(1285990, 3.0 - offset, msg)
-		activeCastBarText = msg
+		self:CastBar(1285990, 3.0 - offset, howlingWindText)
+		activeCastBarText = howlingWindText
 	end
 	self:PlaySound(1285990, "warning")
 
 	howlingWindCount = howlingWindCount + 1
 	howlingWindCountInStage = howlingWindCountInStage + 1
 	if howlingWindCountInStage == 1 then
-		local remainingSeconds = 29.1 - offset
-		local nextHowlingWindText = CL.count:format(self:GetRename(1285990), howlingWindCount)
-		self:Bar(1285990, remainingSeconds, nextHowlingWindText)
-		self:ScheduleCallback(1285990, remainingSeconds + 2.5, function() self:HowlingWind(2.5, true) end)
+		self:CDBar(1285990, 28.0 - offset, CL.count:format(self:GetRename(1285990), howlingWindCount))
+		self:ScheduleCallback(1285990, 31.6 - offset, function() self:HowlingWind(2.5, true) end)
 	elseif howlingWindCountInStage == 2 then
-		local postHowlingWindDelay = 3.6 - offset
+		local postHowlingWindDelay = 3.0 - offset
 		if postHowlingWindDelay > 0 and freezingArrowCountInStage == 2 and nextFreezingArrowTime > 0 and nextFreezingArrowTime - now < postHowlingWindDelay then
-			local nextFreezingArrowText = CL.count:format(self:GetRename(1288850), freezingArrowCount)
 			nextFreezingArrowTime = now + postHowlingWindDelay
-			self:CDBar(1288850, {postHowlingWindDelay, 17.0}, nextFreezingArrowText)
+			self:CDBar(1288850, {postHowlingWindDelay, 16.0}, CL.count:format(self:GetRename(1288850), freezingArrowCount))
 		end
 	end
 end
 
 function mod:PierceArmor()
 	self:CancelCallback(1288908)
-	local msg = CL.count:format(self:GetRename(1288908), pierceArmorCount)
-	self:StopBar(msg)
-	self:Message(1288908, "purple", msg)
+	local pierceArmorText = CL.count:format(self:GetRename(1288908), pierceArmorCount)
+	self:StopBar(pierceArmorText)
+	self:Message(1288908, "purple", pierceArmorText)
 	self:PlaySound(1288908, "info")
 
 	pierceArmorCount = pierceArmorCount + 1
 	pierceArmorCountInStage = pierceArmorCountInStage + 1
 	if pierceArmorCountInStage == 1 then
-		local nextPierceArmorText = CL.count:format(self:GetRename(1288908), pierceArmorCount)
-		self:CDBar(1288908, {20.6, nil, 10}, nextPierceArmorText)
+		self:CDBar(1288908, {20.6, nil, 10}, CL.count:format(self:GetRename(1288908), pierceArmorCount))
 	end
 end

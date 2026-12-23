@@ -13,11 +13,8 @@ mod:SetAllowWin(true)
 --
 
 local castCollector = {}
-local castAlerted = {}
-local activeCastStart = nil
-local activeCastUnits = {}
-local isActiveCastAlerted = nil
-local activeCastSpellID = nil
+local castSpellIDs = {}
+local activeCast = { start = nil, units = {}, spellID = nil }
 local activeCastBarText = nil
 local pullTime = 0
 local emeraldLightningCount = 1
@@ -26,12 +23,12 @@ local crushingBramblesCount = 1
 local unstableDreamCount = 1
 local prevEmeraldLightning = 0
 local prevBreathOfDecay = 0
-local wasBreathCancelledByDreamlessWaking = false
+local wasBreathOfDecayCancelledByDreamlessWaking = false
 local prevUnstableDream = 0
 local prevDreamlessWaking = 0
 local prevCrushingBrambles = 0
 local prevModelChange = 0
-local inUnstableDream = false
+local isInUnstableDream = false
 local unstableDreamAppliedTime = 0
 
 --------------------------------------------------------------------------------
@@ -82,11 +79,8 @@ end
 
 function mod:OnEncounterStart()
 	castCollector = {}
-	castAlerted = {}
-	activeCastStart = nil
-	activeCastUnits = {}
-	isActiveCastAlerted = nil
-	activeCastSpellID = nil
+	castSpellIDs = {}
+	activeCast = { start = nil, units = {}, spellID = nil }
 	activeCastBarText = nil
 	emeraldLightningCount = 1
 	breathOfDecayCount = 1
@@ -94,27 +88,20 @@ function mod:OnEncounterStart()
 	unstableDreamCount = 1
 	prevEmeraldLightning = 0
 	prevBreathOfDecay = 0
-	wasBreathCancelledByDreamlessWaking = false
+	wasBreathOfDecayCancelledByDreamlessWaking = false
 	prevUnstableDream = 0
 	prevDreamlessWaking = 0
 	prevCrushingBrambles = 0
 	prevModelChange = 0
-	inUnstableDream = false
+	isInUnstableDream = false
 	unstableDreamAppliedTime = 0
 
 	pullTime = GetTime()
 
-	local emeraldLightningText = CL.count:format(self:GetRename(1296416), emeraldLightningCount)
-	self:CDBar(1296416, 8.0, emeraldLightningText) -- Emerald Lightning
-
-	local breathOfDecayText = CL.count:format(self:GetRename(1315237), breathOfDecayCount)
-	self:CDBar(1315237, 12.1, breathOfDecayText) -- Breath of Decay
-
-	local crushingBramblesText = CL.count:format(self:GetRename(1271000), crushingBramblesCount)
-	self:CDBar(1271000, {30.0, nil, 10}, crushingBramblesText) -- Crushing Brambles
-
-	local unstableDreamText = self:GetRename(1270643)
-	self:CDBar(1270643, 47.1, unstableDreamText) -- Unstable Dream
+	self:CDBar(1296416, 8.0, CL.count:format(self:GetRename(1296416), emeraldLightningCount)) -- Emerald Lightning
+	self:CDBar(1315237, 12.1, CL.count:format(self:GetRename(1315237), breathOfDecayCount)) -- Breath of Decay
+	self:CDBar(1271000, {30.0, nil, 10}, CL.count:format(self:GetRename(1271000), crushingBramblesCount)) -- Crushing Brambles
+	self:CDBar(1270643, 47.0, self:GetRename(1270643)) -- Unstable Dream
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
@@ -129,14 +116,14 @@ end
 --
 
 local function getActiveCastUnit()
-	for trackedCastBarID, unit in next, activeCastUnits do
-		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
+	for trackedCastBarID, unit in next, activeCast.units do
+		local currentCastBarID = mod:UnitCastBarID(unit)
 		if currentCastBarID == trackedCastBarID then
 			return unit
 		else
-			activeCastUnits[trackedCastBarID] = nil
+			activeCast.units[trackedCastBarID] = nil
 			castCollector[trackedCastBarID] = nil
-			castAlerted[trackedCastBarID] = nil
+			castSpellIDs[trackedCastBarID] = nil
 		end
 	end
 end
@@ -145,19 +132,21 @@ local function clearCastEntry(castBarID)
 	if not castBarID then return end
 	local castStart = castCollector[castBarID]
 	castCollector[castBarID] = nil
-	castAlerted[castBarID] = nil
-	local wasActiveCast = activeCastUnits[castBarID] or (castStart and activeCastStart == castStart)
-	activeCastUnits[castBarID] = nil
+	castSpellIDs[castBarID] = nil
+	local wasActiveCast = activeCast.units[castBarID] or (castStart and activeCast.start == castStart)
+	activeCast.units[castBarID] = nil
 	if wasActiveCast then
 		if getActiveCastUnit() then
 			return
 		end
 		mod:CancelCallback(1315237)
 		mod:CancelCallback(1270643)
-		activeCastStart = nil
-		activeCastUnits = {}
-		isActiveCastAlerted = nil
-		activeCastSpellID = nil
+		if isInUnstableDream and activeCast.spellID == 1315237 then
+			wasBreathOfDecayCancelledByDreamlessWaking = true
+		end
+		castCollector = {}
+		castSpellIDs = {}
+		activeCast = { start = nil, units = {}, spellID = nil }
 		if activeCastBarText then
 			mod:StopCastBar(activeCastBarText)
 			activeCastBarText = nil
@@ -170,10 +159,10 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	local now = GetTime()
 	if not castGUID then
-		if activeCastStart and now - activeCastStart < 5.5 then
-			castCollector[castBarID] = activeCastStart
-			castAlerted[castBarID] = isActiveCastAlerted
-			activeCastUnits[castBarID] = unit
+		if activeCast.start and now - activeCast.start < 5.5 then
+			castCollector[castBarID] = activeCast.start
+			castSpellIDs[castBarID] = activeCast.spellID
+			activeCast.units[castBarID] = unit
 		end
 		return
 	end
@@ -182,56 +171,46 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		return
 	end
 
-	if activeCastStart and now - activeCastStart < 1 then
-		castCollector[castBarID] = activeCastStart
-		castAlerted[castBarID] = isActiveCastAlerted
-		activeCastUnits[castBarID] = unit
+	if activeCast.start and now - activeCast.start < 1 then
+		castCollector[castBarID] = activeCast.start
+		castSpellIDs[castBarID] = activeCast.spellID
+		activeCast.units[castBarID] = unit
 		return
 	end
 
 	self:CancelCallback(1315237)
 	self:CancelCallback(1270643)
-	for trackedCastBarID in next, activeCastUnits do
-		castCollector[trackedCastBarID] = nil
-		castAlerted[trackedCastBarID] = nil
-	end
 
-	castCollector[castBarID] = now
-	activeCastStart = now
-	activeCastUnits = { [castBarID] = unit }
-	isActiveCastAlerted = nil
-	activeCastSpellID = nil
+	castCollector = { [castBarID] = now }
+	castSpellIDs = {}
+	activeCast = { start = now, units = { [castBarID] = unit }, spellID = nil }
 	activeCastBarText = nil
 
-	local outsideDreamWindow = now - pullTime < 46.5 or unstableDreamCount > 1
+	local isOutsideUnstableDreamWindow = now - pullTime < 46.5 or unstableDreamCount > 1
 	local isEmeraldLightningOnCD = prevEmeraldLightning > 0 and now - prevEmeraldLightning < 12.8
-	local breathCDFloor = wasBreathCancelledByDreamlessWaking and 9.8 or 15.5
-	local isBreathOfDecayOnCD = prevBreathOfDecay > 0 and now - prevBreathOfDecay < breathCDFloor
+	local breathOfDecayCDFloor = wasBreathOfDecayCancelledByDreamlessWaking and 9.8 or 15.5
+	local isBreathOfDecayOnCD = prevBreathOfDecay > 0 and now - prevBreathOfDecay < breathOfDecayCDFloor
 
 	if prevEmeraldLightning == 0 and prevBreathOfDecay == 0 and now - pullTime < 11.7 then
-		castAlerted[castBarID] = true
-		isActiveCastAlerted = true
-		activeCastSpellID = 1296416
+		castSpellIDs[castBarID] = 1296416
+		activeCast.spellID = 1296416
 		self:EmeraldLightning(0)
-	elseif outsideDreamWindow then
+	elseif isOutsideUnstableDreamWindow then
 		if isEmeraldLightningOnCD and not isBreathOfDecayOnCD then
-			castAlerted[castBarID] = true
-			isActiveCastAlerted = true
-			activeCastSpellID = 1315237
+			castSpellIDs[castBarID] = 1315237
+			activeCast.spellID = 1315237
 			self:BreathOfDecay(0)
 		elseif isBreathOfDecayOnCD and not isEmeraldLightningOnCD then
-			castAlerted[castBarID] = true
-			isActiveCastAlerted = true
-			activeCastSpellID = 1296416
+			castSpellIDs[castBarID] = 1296416
+			activeCast.spellID = 1296416
 			self:EmeraldLightning(0)
 		else
-			self:ScheduleCallback(1315237, 2.25, function() self:CheckBreath() end)
+			self:ScheduleCallback(1315237, 2.25, function() self:CheckBreathOfDecay() end)
 		end
 	else
 		if isEmeraldLightningOnCD and isBreathOfDecayOnCD then
-			castAlerted[castBarID] = true
-			isActiveCastAlerted = true
-			activeCastSpellID = 1270643
+			castSpellIDs[castBarID] = 1270643
+			activeCast.spellID = 1270643
 			self:UnstableDream(0)
 		elseif isBreathOfDecayOnCD then
 			self:ScheduleCallback(1270643, 2.25, function() self:CheckUnstableDream() end)
@@ -241,76 +220,68 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	end
 end
 
-function mod:CheckBreath()
-	if not activeCastStart or isActiveCastAlerted then return end
+function mod:CheckBreathOfDecay()
+	if not activeCast.start or activeCast.spellID then return end
 	if not getActiveCastUnit() then
 		self:CancelCallback(1270643)
 		if activeCastBarText then
 			self:StopCastBar(activeCastBarText)
 			activeCastBarText = nil
 		end
-		activeCastStart = nil
-		isActiveCastAlerted = nil
-		activeCastSpellID = nil
-		activeCastUnits = {}
+		castCollector = {}
+		castSpellIDs = {}
+		activeCast = { start = nil, units = {}, spellID = nil }
 		return
 	end
 	local now = GetTime()
-	local breathCDFloor = wasBreathCancelledByDreamlessWaking and 9.8 or 15.5
-	if prevBreathOfDecay == 0 or now - prevBreathOfDecay >= breathCDFloor then
-		isActiveCastAlerted = true
-		activeCastSpellID = 1315237
-		for trackedCastBarID in next, activeCastUnits do
-			castAlerted[trackedCastBarID] = true
+	local breathOfDecayCDFloor = wasBreathOfDecayCancelledByDreamlessWaking and 9.8 or 15.5
+	if prevBreathOfDecay == 0 or now - prevBreathOfDecay >= breathOfDecayCDFloor then
+		activeCast.spellID = 1315237
+		for trackedCastBarID in next, activeCast.units do
+			castSpellIDs[trackedCastBarID] = 1315237
 		end
-		self:BreathOfDecay(now - activeCastStart)
+		self:BreathOfDecay(now - activeCast.start)
 	end
 end
 
 function mod:CheckUnstableDream()
-	if not activeCastStart then return end
+	if not activeCast.start then return end
 	if not getActiveCastUnit() then
 		self:CancelCallback(1315237)
 		if activeCastBarText then
 			self:StopCastBar(activeCastBarText)
 			activeCastBarText = nil
 		end
-		activeCastStart = nil
-		isActiveCastAlerted = nil
-		activeCastSpellID = nil
-		activeCastUnits = {}
+		castCollector = {}
+		castSpellIDs = {}
+		activeCast = { start = nil, units = {}, spellID = nil }
 		return
 	end
-	isActiveCastAlerted = true
-	activeCastSpellID = 1270643
-	for trackedCastBarID in next, activeCastUnits do
-		castAlerted[trackedCastBarID] = true
+	activeCast.spellID = 1270643
+	for trackedCastBarID in next, activeCast.units do
+		castSpellIDs[trackedCastBarID] = 1270643
 	end
-	local elapsed = GetTime() - activeCastStart
+	local elapsed = GetTime() - activeCast.start
 	self:UnstableDream(elapsed)
 end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 	local castStart = castCollector[castBarID]
-	local wasAlerted = castAlerted[castBarID]
-	if activeCastUnits[castBarID] or (castStart and activeCastStart == castStart) then
+	local classifiedSpellID = castSpellIDs[castBarID]
+	if activeCast.units[castBarID] or (castStart and activeCast.start == castStart) then
 		self:CancelCallback(1315237)
 		self:CancelCallback(1270643)
-		for trackedCastBarID in next, activeCastUnits do
-			castCollector[trackedCastBarID] = nil
-			castAlerted[trackedCastBarID] = nil
-		end
-		activeCastStart = nil
-		activeCastUnits = {}
-		isActiveCastAlerted = nil
-		activeCastSpellID = nil
+		castCollector = {}
+		castSpellIDs = {}
+		activeCast = { start = nil, units = {}, spellID = nil }
 		activeCastBarText = nil
+	else
+		castCollector[castBarID] = nil
+		castSpellIDs[castBarID] = nil
 	end
-	castCollector[castBarID] = nil
-	castAlerted[castBarID] = nil
 
-	if castStart and not wasAlerted then
+	if castStart and not classifiedSpellID then
 		local castDuration = GetTime() - castStart
 		if castDuration >= 4.0 then
 			self:UnstableDream(castDuration)
@@ -336,18 +307,17 @@ function mod:UNIT_MODEL_CHANGED(_, unit)
 	if now - prevModelChange < 0.5 then return end
 	prevModelChange = now
 
-	if not inUnstableDream then
+	if not isInUnstableDream then
 		if prevDreamlessWaking > 0 and now - prevDreamlessWaking < 5 then return end
-		inUnstableDream = true
+		isInUnstableDream = true
 		unstableDreamAppliedTime = now
 		if prevUnstableDream == 0 or now - prevUnstableDream > 15 then
 			self:UnstableDream(5.0)
 		end
-		local dreamlessWakingText = self:GetRename(1270648)
-		self:Bar(1270648, 30.0, dreamlessWakingText)
+		self:Bar(1270648, 30.0, self:GetRename(1270648))
 		self:ScheduleCallback(1270648, 31.0, function() self:DreamlessWaking(1.0) end)
 	elseif now - unstableDreamAppliedTime >= 20 then
-		inUnstableDream = false
+		isInUnstableDream = false
 		self:DreamlessWaking()
 	end
 end
@@ -376,8 +346,7 @@ function mod:EmeraldLightning(elapsed)
 		activeCastBarText = emeraldLightningText
 	end
 	emeraldLightningCount = emeraldLightningCount + 1
-	local nextEmeraldLightningText = CL.count:format(self:GetRename(1296416), emeraldLightningCount)
-	self:CDBar(1296416, 13.1 - elapsed, nextEmeraldLightningText)
+	self:CDBar(1296416, 13.1 - elapsed, CL.count:format(self:GetRename(1296416), emeraldLightningCount))
 	self:PlaySound(1296416, "info")
 end
 
@@ -386,7 +355,7 @@ function mod:BreathOfDecay(elapsed)
 	local now = GetTime()
 	if prevBreathOfDecay > 0 and now - prevBreathOfDecay < 9.5 then return end
 	prevBreathOfDecay = now - elapsed
-	wasBreathCancelledByDreamlessWaking = false
+	wasBreathOfDecayCancelledByDreamlessWaking = false
 
 	local breathOfDecayText = CL.count:format(self:GetRename(1315237), breathOfDecayCount)
 	self:StopBar(breathOfDecayText)
@@ -397,8 +366,7 @@ function mod:BreathOfDecay(elapsed)
 		activeCastBarText = breathOfDecayText
 	end
 	breathOfDecayCount = breathOfDecayCount + 1
-	local nextBreathOfDecayText = CL.count:format(self:GetRename(1315237), breathOfDecayCount)
-	self:CDBar(1315237, 16.0 - elapsed, nextBreathOfDecayText)
+	self:CDBar(1315237, 16.0 - elapsed, CL.count:format(self:GetRename(1315237), breathOfDecayCount))
 	self:PlaySound(1315237, "warning")
 end
 
@@ -408,8 +376,7 @@ function mod:CrushingBrambles()
 	self:StopBar(crushingBramblesText)
 	self:Message(1271000, "yellow", crushingBramblesText)
 	crushingBramblesCount = crushingBramblesCount + 1
-	local nextCrushingBramblesText = CL.count:format(self:GetRename(1271000), crushingBramblesCount)
-	self:CDBar(1271000, {50.0, nil, 10}, nextCrushingBramblesText)
+	self:CDBar(1271000, {50.0, nil, 10}, CL.count:format(self:GetRename(1271000), crushingBramblesCount))
 	self:PlaySound(1271000, "alert")
 end
 
@@ -429,8 +396,7 @@ function mod:UnstableDream(elapsed)
 	end
 	unstableDreamCount = unstableDreamCount + 1
 
-	local dreamlessWakingText = self:GetRename(1270648)
-	self:Bar(1270648, 35.0 - elapsed, dreamlessWakingText)
+	self:Bar(1270648, 35.0 - elapsed, self:GetRename(1270648))
 	self:ScheduleCallback(1270648, 36.0 - elapsed, function() self:DreamlessWaking(1.0) end)
 	self:PlaySound(1270643, "long")
 end
@@ -440,18 +406,13 @@ function mod:DreamlessWaking(offset)
 	self:CancelCallback(1270648)
 	self:CancelCallback(1315237)
 	self:CancelCallback(1270643)
-	inUnstableDream = false
-	if activeCastSpellID == 1315237 then
-		wasBreathCancelledByDreamlessWaking = true
+	isInUnstableDream = false
+	if activeCast.spellID == 1315237 then
+		wasBreathOfDecayCancelledByDreamlessWaking = true
 	end
-	for trackedCastBarID in next, activeCastUnits do
-		castCollector[trackedCastBarID] = nil
-		castAlerted[trackedCastBarID] = nil
-	end
-	activeCastStart = nil
-	activeCastUnits = {}
-	isActiveCastAlerted = nil
-	activeCastSpellID = nil
+	castCollector = {}
+	castSpellIDs = {}
+	activeCast = { start = nil, units = {}, spellID = nil }
 	if activeCastBarText then
 		self:StopCastBar(activeCastBarText)
 		activeCastBarText = nil
@@ -464,11 +425,8 @@ function mod:DreamlessWaking(offset)
 	self:Message(1270648, "green", dreamlessWakingText)
 	self:Bar(1270648, 10.0 - offset, dreamlessWakingText)
 
-	local emeraldLightningText = CL.count:format(self:GetRename(1296416), emeraldLightningCount)
-	self:CDBar(1296416, 10.0 - offset, emeraldLightningText)
-
-	local breathOfDecayText = CL.count:format(self:GetRename(1315237), breathOfDecayCount)
-	self:CDBar(1315237, 10.0 - offset, breathOfDecayText)
+	self:CDBar(1296416, 10.0 - offset, CL.count:format(self:GetRename(1296416), emeraldLightningCount))
+	self:CDBar(1315237, 10.0 - offset, CL.count:format(self:GetRename(1315237), breathOfDecayCount))
 
 	self:PlaySound(1270648, "info")
 end

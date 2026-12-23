@@ -18,21 +18,19 @@ local BIG_ADD_WAVE_CALLBACK_ID = 2
 local STAGE2_CAST_CALLBACK_ID = 3
 local RAID_TARGET_POLL_CALLBACK_ID = 4
 local LUCENT_BEAM_EXPIRE_CALLBACK_ID = 5
-local RAID_UNIT_TO_TARGET = {}
-for i = 1, 40 do
-	RAID_UNIT_TO_TARGET["raid" .. i] = "raid" .. i .. "target"
-end
 
 local castCollector = {}
 local castSpellIDs = {}
 local lunarRageDoneUnits = {}
-local polledHuntressUnits = {}
+local availableHuntressUnits = {}
+local availableBossUnits = {}
 local lucentBeamTrackers = {
 	huntresses = {
-		{ nextLucentBeamTime = 0, savedLucentBeamTime = 0, lastLucentBeamCastTime = -99, hasCastLunarRage = false, isAlive = true },
-		{ nextLucentBeamTime = 0, savedLucentBeamTime = 0, lastLucentBeamCastTime = -99, hasCastLunarRage = false, isAlive = true },
+		{ cooldown = 31.55, nextLucentBeamTime = 0, lastLucentBeamCastTime = -99, hasCastLunarRage = false, isAlive = true }, -- Huntress Aelandra
+		{ cooldown = 46.11, nextLucentBeamTime = 0, lastLucentBeamCastTime = -99, hasCastLunarRage = false, isAlive = true }, -- Huntress Sylandris
 	},
-	firstLucentBeamWaveDone = false,
+	pendingLunarRageTimes = {},
+	isFirstLucentBeamWaveDone = false,
 	activeLucentBeamBarText = nil,
 	activeLucentBeamBarEndTime = 0,
 }
@@ -51,12 +49,12 @@ local stage2Cast = {
 	prismaticAfflictionNextBarText = nil,
 }
 local polledBoss = {
-	units = {},
 	unit = nil,
 	castBarID = nil,
 	castStart = nil,
 	castSpellID = nil,
 	ignoredCastBarID = nil,
+	swapStart = nil,
 }
 local timers = {
 	pullTime = 0,
@@ -74,10 +72,10 @@ local timers = {
 	prevLunarRage = 0,
 	prevLunarRageChannel = 0,
 	prevCyclone = 0,
-	prevCycloneWasFallback = false,
+	isPrevCycloneFallback = false,
 	nextCycloneTargetTime = 0,
 	prevPrismaticAffliction = 0,
-	prismaticAfflictionWasCancelled = false,
+	isPrismaticAfflictionCancelled = false,
 	prevPrismaticAfflictionCancelTime = 0,
 	nextCrystallizeTime = 0,
 	activeCrystallizeEndTime = 0,
@@ -154,10 +152,30 @@ local updateLucentBeamBar
 local function expireMissedLucentBeam()
 	if mod:GetStage() ~= 1 then return end
 	local now = GetTime()
+	local huntresses = lucentBeamTrackers.huntresses
+	if huntresses[2].nextLucentBeamTime < huntresses[1].nextLucentBeamTime then
+		huntresses[1], huntresses[2] = huntresses[2], huntresses[1]
+	end
 	for i = 1, 2 do
-		local huntress = lucentBeamTrackers.huntresses[i]
-		if huntress.isAlive and huntress.nextLucentBeamTime > 0 and now >= huntress.nextLucentBeamTime + 2.75 then
-			huntress.isAlive = false
+		local huntress = huntresses[i]
+		if huntress.isAlive and huntress.nextLucentBeamTime > 0 and now >= huntress.nextLucentBeamTime + 4.5 then
+			local isDeferredByLunarRage = false
+			for j = 1, #lucentBeamTrackers.pendingLunarRageTimes do
+				local lunarRageTime = lucentBeamTrackers.pendingLunarRageTimes[j]
+				if lunarRageTime <= huntress.nextLucentBeamTime + 1.0 and lunarRageTime + 20.63 > huntress.nextLucentBeamTime then
+					table.remove(lucentBeamTrackers.pendingLunarRageTimes, j)
+					if huntress.hasCastLunarRage then
+						huntresses[3 - i].hasCastLunarRage = true
+					end
+					huntress.hasCastLunarRage = true
+					huntress.nextLucentBeamTime = lunarRageTime + 20.63
+					isDeferredByLunarRage = true
+					break
+				end
+			end
+			if not isDeferredByLunarRage then
+				huntress.isAlive = false
+			end
 		end
 	end
 	updateLucentBeamBar(now)
@@ -189,7 +207,7 @@ updateLucentBeamBar = function(now)
 			end
 			lucentBeamTrackers.activeLucentBeamBarText = nextBarText
 			lucentBeamTrackers.activeLucentBeamBarEndTime = nextLucentBeamBarHuntress.nextLucentBeamTime
-			mod:CDBar(1288490, {math.max(0.5, remainingSeconds - 0.5), remainingSeconds + 2.4}, nextBarText)
+			mod:CDBar(1288490, {math.max(0.5, remainingSeconds - 0.5), remainingSeconds + 2.5}, nextBarText)
 		end
 	elseif lucentBeamTrackers.activeLucentBeamBarText then
 		mod:StopBar(lucentBeamTrackers.activeLucentBeamBarText)
@@ -197,12 +215,12 @@ updateLucentBeamBar = function(now)
 		lucentBeamTrackers.activeLucentBeamBarEndTime = 0
 	end
 	if nextExpiringLucentBeamHuntress then
-		mod:ScheduleCallbackAt(LUCENT_BEAM_EXPIRE_CALLBACK_ID, nextExpiringLucentBeamHuntress.nextLucentBeamTime + 2.8, expireMissedLucentBeam)
+		mod:ScheduleCallbackAt(LUCENT_BEAM_EXPIRE_CALLBACK_ID, nextExpiringLucentBeamHuntress.nextLucentBeamTime + 4.55, expireMissedLucentBeam)
 	end
 end
 
 local function markDeadHuntress(now)
-	if mod:GetStage() ~= 1 then return end
+	if mod:GetStage() ~= 1 or timers.lunarRageCount ~= 2 then return end
 	local lunarRageHuntress = nil
 	local lunarRageHuntressCount = 0
 	for i = 1, 2 do
@@ -219,18 +237,18 @@ local function markDeadHuntress(now)
 end
 
 local function scanRaidTargets()
-	local targetList, count = mod:GetTargetList()
+	local targetList, count = mod:GetGroupTargetList()
 	if mod:GetStage() == 1 then
-		polledHuntressUnits = {}
+		availableHuntressUnits = {}
 		local now = GetTime()
-		for i = 44, count do
+		for i = 1, count do
 			local scanUnit = targetList[i]
 			if UnitCanAttack("player", scanUnit) and mod:UnitLevel(scanUnit) == -1 and UnitPowerType(scanUnit) == 0 then
 				if UnitIsDead(scanUnit) then
 					markDeadHuntress(now)
 				else
-					local _, _, _, _, _, _, _, _, _, initialCastBarID = UnitCastingInfo(scanUnit)
-					polledHuntressUnits[scanUnit] = {
+					local initialCastBarID = mod:UnitCastBarID(scanUnit)
+					availableHuntressUnits[scanUnit] = {
 						castBarID = initialCastBarID,
 						ignoredCastBarID = initialCastBarID,
 						hasCastLunarRage = false,
@@ -238,20 +256,20 @@ local function scanRaidTargets()
 				end
 			end
 		end
-		if next(polledHuntressUnits) then
+		if next(availableHuntressUnits) then
 			mod:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
 		else
 			mod:CancelCallback(RAID_TARGET_POLL_CALLBACK_ID)
 		end
 	else
-		polledBoss.units = {}
-		for i = 44, count do
+		availableBossUnits = {}
+		for i = 1, count do
 			local scanUnit = targetList[i]
 			if UnitCanAttack("player", scanUnit) and mod:UnitLevel(scanUnit) == -1 and not UnitIsDead(scanUnit) and UnitPowerType(scanUnit) ~= 0 then
-				polledBoss.units[scanUnit] = true
+				availableBossUnits[scanUnit] = true
 			end
 		end
-		if next(polledBoss.units) then
+		if next(availableBossUnits) then
 			mod:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
 		else
 			mod:CancelCallback(RAID_TARGET_POLL_CALLBACK_ID)
@@ -261,8 +279,7 @@ end
 
 local function getActiveStage2Unit()
 	for trackedCastBarID, unit in next, stage2Cast.units do
-		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
-		if currentCastBarID == trackedCastBarID then
+		if mod:UnitCastBarID(unit) == trackedCastBarID then
 			return unit
 		else
 			stage2Cast.units[trackedCastBarID] = nil
@@ -289,9 +306,9 @@ local function extendCycloneBar(minStartTime, now)
 		if remainingSeconds > 0 then
 			local cycloneBarText = CL.count:format(mod:GetRename(1289916), timers.cycloneCount)
 			mod:StopBar(cycloneBarText)
-			mod:CDBar(1289916, {remainingSeconds, remainingSeconds + 2.6}, cycloneBarText)
+			mod:CDBar(1289916, {remainingSeconds, remainingSeconds + 3.5}, cycloneBarText)
 		end
-		mod:ScheduleCallbackAt(1289916, minStartTime + 4.0, function() mod:Cyclone(4.0, true) end)
+		mod:ScheduleCallbackAt(1289916, minStartTime + 6.0, function() mod:Cyclone(6.0, true) end)
 	end
 end
 
@@ -304,6 +321,7 @@ local function resumePolledStage2Cast(castBarID, unit, now)
 	polledBoss.ignoredCastBarID = polledBoss.castBarID
 	polledBoss.castStart = nil
 	polledBoss.castSpellID = nil
+	polledBoss.swapStart = nil
 	if not stage2Cast.spellID then
 		local delay = math.max(0.05, 0.6 - (now - stage2Cast.start))
 		mod:ScheduleCallback(STAGE2_CAST_CALLBACK_ID, delay, function() mod:CheckStage2Cast() end)
@@ -318,23 +336,27 @@ local function handleLunarRageChannelStart(castBarID, unit, now, offset)
 	end
 	if sinceLunarRage >= 4.0 and sinceLunarRage <= 6.5 and now - timers.prevLunarRageChannel > 3 then
 		timers.prevLunarRageChannel = now
-		local msg = CL.count:format(mod:GetRename(1306794), timers.lunarRageCount - 1)
+		local text = CL.count:format(mod:GetRename(1306794), timers.lunarRageCount - 1)
 		lunarRageChannel.castBarID = castBarID
 		lunarRageChannel.unit = unit
-		lunarRageChannel.castBarText = msg
+		lunarRageChannel.castBarText = text
 		lunarRageChannel.start = now - offset
-		mod:CastBar(1306794, 15 - offset, msg)
+		mod:CastBar(1306794, 15 - offset, text)
 	end
 end
 
-local function getStage2CastSpellID(castStart, unit)
-	if timers.cycloneCount == 1 and castStart - timers.stage2StartTime < 16.5 then
+local function onStage2CastStart(castStart, offset, unit)
+	stage2Cast.castBarText = nil
+	stage2Cast.savedPrismaticAfflictionTime = nil
+	stage2Cast.prismaticAfflictionNextBarText = nil
+	if (timers.cycloneCount == 1 and castStart - timers.stage2StartTime < 16.5) or (timers.prevPrismaticAffliction > 0 and not timers.isPrismaticAfflictionCancelled and castStart - timers.prevPrismaticAffliction < 60.0) then
+		mod:Cyclone(offset, false)
 		return 1289916
-	elseif timers.prevPrismaticAffliction > 0 and not timers.prismaticAfflictionWasCancelled and castStart - timers.prevPrismaticAffliction < 44.0 then
-		return 1289916
-	elseif timers.prevCyclone > 0 and not timers.prevCycloneWasFallback and castStart - timers.prevCyclone < 19.5 then
+	elseif timers.prevCyclone > 0 and not timers.isPrevCycloneFallback and castStart - timers.prevCyclone < 40.0 then
+		mod:PrismaticAffliction(offset)
 		return 1286043
-	elseif unit and not UnitExists(unit .. "target") then
+	elseif not UnitExists(unit .. "target") then
+		mod:Cyclone(offset, false)
 		return 1289916
 	end
 	return nil
@@ -360,7 +382,7 @@ local function handlePrismaticAfflictionCancelled(now)
 		stage2Cast.savedPrismaticAfflictionTime = nil
 		timers.prismaticAfflictionCount = timers.prismaticAfflictionCount - 1
 	end
-	timers.prismaticAfflictionWasCancelled = true
+	timers.isPrismaticAfflictionCancelled = true
 	timers.prevPrismaticAfflictionCancelTime = now
 	local retryTime = 10.0
 	if timers.activeCrystallizeEndTime > now + 0.5 then
@@ -368,9 +390,8 @@ local function handlePrismaticAfflictionCancelled(now)
 	elseif timers.nextCrystallizeTime > now - 1.5 and timers.nextCrystallizeTime <= now + 2.0 then
 		retryTime = (timers.nextCrystallizeTime + 10.0) - now
 	end
-	local msg = CL.count:format(mod:GetRename(1286043), timers.prismaticAfflictionCount)
-	mod:Bar(1286043, math.max(1.0, retryTime), msg)
-	extendCycloneBar(now + retryTime + 3.0, now)
+	mod:Bar(1286043, math.max(1.0, retryTime), CL.count:format(mod:GetRename(1286043), timers.prismaticAfflictionCount))
+	extendCycloneBar(now + retryTime + 2.1, now)
 end
 
 local function clearCastEntry(castBarID, isInterrupt)
@@ -404,7 +425,7 @@ function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
 	lunarRageDoneUnits = {}
-	polledHuntressUnits = {}
+	availableHuntressUnits = {}
 
 	local now = GetTime()
 	timers = {
@@ -423,10 +444,10 @@ function mod:OnEncounterStart()
 		prevLunarRage = 0,
 		prevLunarRageChannel = 0,
 		prevCyclone = 0,
-		prevCycloneWasFallback = false,
+		isPrevCycloneFallback = false,
 		nextCycloneTargetTime = 0,
 		prevPrismaticAffliction = 0,
-		prismaticAfflictionWasCancelled = false,
+		isPrismaticAfflictionCancelled = false,
 		prevPrismaticAfflictionCancelTime = 0,
 		nextCrystallizeTime = 0,
 		activeCrystallizeEndTime = 0,
@@ -434,26 +455,25 @@ function mod:OnEncounterStart()
 
 	self:SetStage(1)
 
-	local smallAddsText = CL.count:format(self:GetRename("adds", 1), timers.sentinelWaveCount)
-	local bigAddText = CL.count:format(self:GetRename("adds", 2), timers.bigAddWaveCount)
-	local debilitateText = CL.count:format(self:GetRename(1307882), timers.debilitateCount)
 	local lucentBeamText = CL.count:format(self:GetRename(1288490), timers.lucentBeamCount)
 	lucentBeamTrackers = {
 		huntresses = {
-			{ nextLucentBeamTime = now + 16.1, savedLucentBeamTime = now + 16.1, lastLucentBeamCastTime = -99, hasCastLunarRage = false, isAlive = true },
-			{ nextLucentBeamTime = now + 16.1, savedLucentBeamTime = now + 16.1, lastLucentBeamCastTime = -99, hasCastLunarRage = false, isAlive = true },
+			{ cooldown = 31.55, nextLucentBeamTime = now + 16.1, lastLucentBeamCastTime = -99, hasCastLunarRage = false, isAlive = true }, -- Huntress Aelandra
+			{ cooldown = 46.11, nextLucentBeamTime = now + 16.1, lastLucentBeamCastTime = -99, hasCastLunarRage = false, isAlive = true }, -- Huntress Sylandris
 		},
-		firstLucentBeamWaveDone = false,
+		pendingLunarRageTimes = {},
+		isFirstLucentBeamWaveDone = false,
 		activeLucentBeamBarText = lucentBeamText,
 		activeLucentBeamBarEndTime = now + 15.5,
 	}
 	lunarRageChannel = { start = 0 }
 	stage2Cast = { units = {} }
-	polledBoss = { units = {} }
+	availableBossUnits = {}
+	polledBoss = {}
 
-	self:Bar("adds", 20, smallAddsText, 1315286)
-	self:Bar(1307882, 35, debilitateText) -- Debilitate
-	self:Bar("adds", 60, bigAddText, 1331089)
+	self:Bar("adds", 20, CL.count:format(self:GetRename("adds", 1), timers.sentinelWaveCount), 1315286)
+	self:Bar(1307882, 35, CL.count:format(self:GetRename(1307882), timers.debilitateCount)) -- Debilitate
+	self:Bar("adds", 60, CL.count:format(self:GetRename("adds", 2), timers.bigAddWaveCount), 1331089)
 	self:Bar(1288490, 15.5, lucentBeamText) -- Lucent Beam
 
 	self:ScheduleCallback(SENTINEL_WAVE_CALLBACK_ID, 20, function() self:SentinelWave() end)
@@ -496,22 +516,23 @@ function mod:CHAT_MSG_MONSTER_YELL()
 	if self:GetStage() == 1 then
 		if GetTime() - timers.pullTime < 10 then return end
 		self:Stage2()
-	elseif not (stage2Cast.start and getActiveStage2Unit()) and next(polledBoss.units) then
+	elseif not (stage2Cast.start and getActiveStage2Unit()) and next(availableBossUnits) then
 		self:PollRaidTargets()
 	end
 end
 
 function mod:UNIT_TARGET(_, unit)
-	local targetUnit = RAID_UNIT_TO_TARGET[unit]
+	local targetUnit = self:GetGroupUnitTarget(unit)
 	if targetUnit then
 		if self:GetStage() == 1 then
 			if UnitCanAttack("player", targetUnit) and self:UnitLevel(targetUnit) == -1 and UnitPowerType(targetUnit) == 0 then
 				if UnitIsDead(targetUnit) then
-					polledHuntressUnits[targetUnit] = nil
-					markDeadHuntress(GetTime())
+					availableHuntressUnits[targetUnit] = nil
+					local now = GetTime()
+					markDeadHuntress(now)
 				else
-					local _, _, _, _, _, _, _, _, _, initialCastBarID = UnitCastingInfo(targetUnit)
-					polledHuntressUnits[targetUnit] = {
+					local initialCastBarID = self:UnitCastBarID(targetUnit)
+					availableHuntressUnits[targetUnit] = {
 						castBarID = initialCastBarID,
 						ignoredCastBarID = initialCastBarID,
 						hasCastLunarRage = false,
@@ -521,23 +542,23 @@ function mod:UNIT_TARGET(_, unit)
 					end
 				end
 			else
-				polledHuntressUnits[targetUnit] = nil
+				availableHuntressUnits[targetUnit] = nil
 			end
 		else
 			if UnitCanAttack("player", targetUnit) and self:UnitLevel(targetUnit) == -1 and not UnitIsDead(targetUnit) and UnitPowerType(targetUnit) ~= 0 then
-				polledBoss.units[targetUnit] = true
+				availableBossUnits[targetUnit] = true
 				if not self:HasCallback(RAID_TARGET_POLL_CALLBACK_ID) then
 					self:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
 				end
 			else
-				polledBoss.units[targetUnit] = nil
+				availableBossUnits[targetUnit] = nil
 			end
 		end
 		return
 	end
 
 	if self:GetStage() == 2 and stage2Cast.start and not stage2Cast.spellID and unit and not UnitExists(unit .. "target") then
-		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
+		local currentCastBarID = self:UnitCastBarID(unit)
 		if currentCastBarID and stage2Cast.units[currentCastBarID] == unit then
 			self:CancelCallback(STAGE2_CAST_CALLBACK_ID)
 			stage2Cast.spellID = 1289916
@@ -558,18 +579,23 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	if self:GetStage() == 1 then
 		if powerType ~= 0 then return end
 		local elapsed = now - timers.pullTime
+		local hasSpellTarget = UnitSpellTargetName(unit) ~= nil
 		if not castGUID then
-			if timers.lunarRageCount <= 2 and not lunarRageDoneUnits[unit] and elapsed >= 20 then
+			if not hasSpellTarget and timers.lunarRageCount <= 2 and not lunarRageDoneUnits[unit] and elapsed >= 18 then
 				castCollector[castBarID] = now
 				self:ScheduleCallback(castBarID, 1.25, function() self:CheckLunarRageCast(castBarID, unit) end)
 			end
 			return
 		end
 		castCollector[castBarID] = now
-		if (elapsed >= 13 and elapsed < 20) or timers.lunarRageCount > 2 or lunarRageDoneUnits[unit] then
+		if hasSpellTarget then
 			castSpellIDs[castBarID] = 1288490
 			self:LucentBeam(0, false)
-		else
+		elseif timers.lunarRageCount <= 2 and not lunarRageDoneUnits[unit] and elapsed >= 18 then
+			castSpellIDs[castBarID] = 1306794
+			lunarRageDoneUnits[unit] = true
+			self:LunarRage(0)
+		elseif timers.lunarRageCount <= 2 and not lunarRageDoneUnits[unit] then
 			self:ScheduleCallback(castBarID, 1.25, function() self:CheckLunarRageCast(castBarID, unit) end)
 		end
 	else
@@ -598,15 +624,10 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		stage2Cast.start = now
 		stage2Cast.units = { [castBarID] = unit }
 		castCollector[castBarID] = now
-		local spellID = getStage2CastSpellID(now, unit)
-		if spellID == 1289916 then
-			stage2Cast.spellID = 1289916
-			castSpellIDs[castBarID] = 1289916
-			self:Cyclone(0, false)
-		elseif spellID == 1286043 then
-			stage2Cast.spellID = 1286043
-			castSpellIDs[castBarID] = 1286043
-			self:PrismaticAffliction(0)
+		local castSpellID = onStage2CastStart(now, 0, unit)
+		if castSpellID then
+			stage2Cast.spellID = castSpellID
+			castSpellIDs[castBarID] = castSpellID
 		else
 			self:ScheduleCallback(STAGE2_CAST_CALLBACK_ID, 0.6, function() self:CheckStage2Cast() end)
 		end
@@ -618,13 +639,13 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 
 	local castStart = castCollector[castBarID]
 	if not castStart then return end
-	local handledSpellID = castSpellIDs[castBarID]
+	local castSpellID = castSpellIDs[castBarID]
 	if stage2Cast.units[castBarID] then
 		resetStage2CastState()
 	else
 		clearCastEntry(castBarID, false)
 	end
-	if handledSpellID then return end
+	if castSpellID then return end
 
 	local now = GetTime()
 	local castDuration = now - castStart
@@ -641,7 +662,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 		if powerType == 0 then return end
 		if castDuration >= 1.7 and castDuration < 2.3 then -- Cyclone (drops target) or Prismatic Affliction (2.0s)
 			if not UnitExists(unit .. "target") then
-				if now - timers.prevCyclone > 15 or timers.prevCycloneWasFallback then
+				if now - timers.prevCyclone > 15 or timers.isPrevCycloneFallback then
 					self:Cyclone(castDuration, false)
 				end
 			else
@@ -673,10 +694,11 @@ function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, unit, _, _, interruptedBy, castBarID
 	if self:GetStage() ~= 1 or not lunarRageChannel.castBarText then return end
 	if (castBarID and castBarID == lunarRageChannel.castBarID) or (unit and unit == lunarRageChannel.unit) then
 		local now = GetTime()
-		if interruptedBy or (unit and UnitIsDead(unit)) then
+		local isDead = unit and UnitIsDead(unit)
+		if interruptedBy or isDead then
 			self:StopCastBar(lunarRageChannel.castBarText)
 			lunarRageChannel = { start = 0 }
-			if unit and UnitIsDead(unit) then
+			if isDead then
 				markDeadHuntress(now)
 			end
 		elseif now - lunarRageChannel.start >= 14.2 then
@@ -688,18 +710,18 @@ end
 function mod:PollRaidTargets()
 	local now = GetTime()
 	if self:GetStage() == 1 then
-		for scanUnit, state in next, polledHuntressUnits do
+		for scanUnit, state in next, availableHuntressUnits do
 			if not UnitCanAttack("player", scanUnit) or self:UnitLevel(scanUnit) ~= -1 or UnitPowerType(scanUnit) ~= 0 then
-				polledHuntressUnits[scanUnit] = nil
+				availableHuntressUnits[scanUnit] = nil
 			elseif UnitIsDead(scanUnit) then
 				if lunarRageChannel.castBarText and lunarRageChannel.unit == scanUnit then
 					self:StopCastBar(lunarRageChannel.castBarText)
 					lunarRageChannel = { start = 0 }
 				end
-				polledHuntressUnits[scanUnit] = nil
+				availableHuntressUnits[scanUnit] = nil
 				markDeadHuntress(now)
 			else
-				local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(scanUnit)
+				local currentCastBarID = self:UnitCastBarID(scanUnit)
 				if currentCastBarID then
 					if currentCastBarID ~= state.ignoredCastBarID then
 						if not state.castStart then
@@ -707,9 +729,14 @@ function mod:PollRaidTargets()
 							state.castBarID = currentCastBarID
 							state.castSpellID = nil
 							local elapsed = state.castStart - timers.pullTime
-							if (elapsed >= 13 and elapsed < 20) or timers.lunarRageCount > 2 or state.hasCastLunarRage then
+							local hasSpellTarget = UnitSpellTargetName(scanUnit) ~= nil
+							if hasSpellTarget then
 								state.castSpellID = 1288490
 								self:LucentBeam(0.1, false)
+							elseif timers.lunarRageCount <= 2 and not state.hasCastLunarRage and elapsed >= 18 then
+								state.castSpellID = 1306794
+								state.hasCastLunarRage = true
+								self:LunarRage(0.1)
 							end
 						elseif currentCastBarID ~= state.castBarID then
 							state.castBarID = currentCastBarID
@@ -724,11 +751,11 @@ function mod:PollRaidTargets()
 					state.ignoredCastBarID = nil
 					if state.castStart then
 						local castDuration = (now - 0.1) - state.castStart
-						local handledSpellID = state.castSpellID
+						local castSpellID = state.castSpellID
 						state.castStart = nil
 						state.castBarID = nil
 						state.castSpellID = nil
-						if not handledSpellID then
+						if not castSpellID then
 							if castDuration >= 0.6 and castDuration < 1.3 then
 								self:LucentBeam(castDuration, false)
 							elseif castDuration >= 4.0 and castDuration < 6.0 then
@@ -739,7 +766,7 @@ function mod:PollRaidTargets()
 					end
 				end
 
-				local _, _, _, _, _, _, _, _, _, _, currentChannelBarID = UnitChannelInfo(scanUnit)
+				local currentChannelBarID = self:UnitChannelBarID(scanUnit)
 				if currentChannelBarID then
 					state.hasCastLunarRage = true
 					if not state.channelStart then
@@ -751,7 +778,7 @@ function mod:PollRaidTargets()
 				end
 			end
 		end
-		if next(polledHuntressUnits) then
+		if next(availableHuntressUnits) then
 			self:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
 		end
 		return
@@ -760,8 +787,9 @@ function mod:PollRaidTargets()
 	if stage2Cast.start and getActiveStage2Unit() then
 		polledBoss.castStart = nil
 		polledBoss.castSpellID = nil
+		polledBoss.swapStart = nil
 		if polledBoss.unit and UnitCanAttack("player", polledBoss.unit) and self:UnitLevel(polledBoss.unit) == -1 and not UnitIsDead(polledBoss.unit) and UnitPowerType(polledBoss.unit) ~= 0 then
-			local _, _, _, _, _, _, _, _, _, activeCastBarID = UnitCastingInfo(polledBoss.unit)
+			local activeCastBarID = self:UnitCastBarID(polledBoss.unit)
 			polledBoss.castBarID = activeCastBarID
 			polledBoss.ignoredCastBarID = activeCastBarID
 		end
@@ -769,18 +797,18 @@ function mod:PollRaidTargets()
 		local isPolledBossValid = polledBoss.unit and UnitCanAttack("player", polledBoss.unit) and self:UnitLevel(polledBoss.unit) == -1 and not UnitIsDead(polledBoss.unit) and UnitPowerType(polledBoss.unit) ~= 0
 		if not isPolledBossValid then
 			if polledBoss.unit then
-				polledBoss.units[polledBoss.unit] = nil
+				availableBossUnits[polledBoss.unit] = nil
 			end
 			local newBossUnit = nil
-			for scanUnit in next, polledBoss.units do
+			for scanUnit in next, availableBossUnits do
 				if UnitCanAttack("player", scanUnit) and self:UnitLevel(scanUnit) == -1 and not UnitIsDead(scanUnit) and UnitPowerType(scanUnit) ~= 0 then
 					newBossUnit = scanUnit
 					break
 				end
-				polledBoss.units[scanUnit] = nil
+				availableBossUnits[scanUnit] = nil
 			end
 			if newBossUnit then
-				local _, _, _, _, _, _, _, _, _, newCastBarID = UnitCastingInfo(newBossUnit)
+				local newCastBarID = self:UnitCastBarID(newBossUnit)
 				polledBoss.unit = newBossUnit
 				if polledBoss.castStart then
 					if newCastBarID then
@@ -791,32 +819,41 @@ function mod:PollRaidTargets()
 					polledBoss.ignoredCastBarID = newCastBarID
 				end
 			else
-				polledBoss = { units = {} }
+				polledBoss = {}
 			end
 		end
 
 		if polledBoss.unit then
-			local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(polledBoss.unit)
+			local currentCastBarID = self:UnitCastBarID(polledBoss.unit)
 			if currentCastBarID then
 				if currentCastBarID ~= polledBoss.ignoredCastBarID then
 					if not polledBoss.castStart then
+						polledBoss.castStart = now - 0.1
+						polledBoss.castBarID = currentCastBarID
+						polledBoss.swapStart = nil
+						polledBoss.castSpellID = onStage2CastStart(polledBoss.castStart, 0.1, polledBoss.unit)
+					elseif currentCastBarID ~= polledBoss.castBarID then
+						if now - polledBoss.castStart >= 1.7 and not polledBoss.swapStart then
+							polledBoss.swapStart = now - 0.1
+						end
+						polledBoss.castBarID = currentCastBarID
+					end
+					if polledBoss.swapStart and now - polledBoss.castStart >= 2.25 then
 						stage2Cast.castBarText = nil
 						stage2Cast.savedPrismaticAfflictionTime = nil
 						stage2Cast.prismaticAfflictionNextBarText = nil
-						polledBoss.castStart = now - 0.1
-						polledBoss.castBarID = currentCastBarID
-						local spellID = getStage2CastSpellID(polledBoss.castStart, polledBoss.unit)
-						if spellID == 1289916 then
-							polledBoss.castSpellID = 1289916
-							self:Cyclone(0.1, false)
-						elseif spellID == 1286043 then
-							polledBoss.castSpellID = 1286043
-							self:PrismaticAffliction(0.1)
-						else
-							polledBoss.castSpellID = nil
+						if not polledBoss.castSpellID then
+							if not UnitExists(polledBoss.unit .. "target") then
+								self:Cyclone(now - polledBoss.castStart, false)
+							else
+								self:PrismaticAffliction(now - polledBoss.castStart)
+							end
 						end
-					elseif currentCastBarID ~= polledBoss.castBarID then
-						polledBoss.castBarID = currentCastBarID
+						local newStart = polledBoss.swapStart
+						local newOffset = now - newStart
+						polledBoss.castStart = newStart
+						polledBoss.swapStart = nil
+						polledBoss.castSpellID = onStage2CastStart(newStart, newOffset, polledBoss.unit)
 					end
 					if polledBoss.castStart and not polledBoss.castSpellID then
 						if not UnitExists(polledBoss.unit .. "target") then
@@ -832,23 +869,24 @@ function mod:PollRaidTargets()
 				polledBoss.ignoredCastBarID = nil
 				if polledBoss.castStart then
 					local castDuration = (now - 0.1) - polledBoss.castStart
-					local handledSpellID = polledBoss.castSpellID
+					local castSpellID = polledBoss.castSpellID
 					polledBoss.castStart = nil
 					polledBoss.castBarID = nil
 					polledBoss.castSpellID = nil
-					if handledSpellID == 1286043 and castDuration < 1.5 and stage2Cast.savedPrismaticAfflictionTime ~= nil then
+					polledBoss.swapStart = nil
+					if castSpellID == 1286043 and castDuration < 1.5 and stage2Cast.savedPrismaticAfflictionTime ~= nil then
 						if stage2Cast.castBarText then
 							self:StopCastBar(stage2Cast.castBarText)
 							stage2Cast.castBarText = nil
 						end
 						handlePrismaticAfflictionCancelled(now)
-					elseif not handledSpellID and castDuration < 1.5 and isNearCrystallizeWindow(now) then
+					elseif not castSpellID and castDuration < 1.5 and isNearCrystallizeWindow(now) then
 						handlePrismaticAfflictionCancelled(now)
 					else
 						stage2Cast.castBarText = nil
 						stage2Cast.savedPrismaticAfflictionTime = nil
 						stage2Cast.prismaticAfflictionNextBarText = nil
-						if not handledSpellID and castDuration >= 1.6 and castDuration < 2.4 then
+						if not castSpellID and castDuration >= 1.6 and castDuration < 2.4 then
 							if not UnitExists(polledBoss.unit .. "target") then
 								self:Cyclone(castDuration, false)
 							else
@@ -861,39 +899,35 @@ function mod:PollRaidTargets()
 		end
 	end
 
-	if next(polledBoss.units) then
+	if next(availableBossUnits) then
 		self:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
 	end
 end
 
 function mod:SentinelWave()
-	local msg = CL.count:format(self:GetRename("adds", 1), timers.sentinelWaveCount)
-	self:StopBar(msg)
+	self:StopBar(CL.count:format(self:GetRename("adds", 1), timers.sentinelWaveCount))
 	timers.sentinelWaveCount = timers.sentinelWaveCount + 1
-	local nextBarText = CL.count:format(self:GetRename("adds", 1), timers.sentinelWaveCount)
-	self:Bar("adds", 20, nextBarText, 1315286)
+	self:Bar("adds", 20, CL.count:format(self:GetRename("adds", 1), timers.sentinelWaveCount), 1315286)
 	self:ScheduleCallback(SENTINEL_WAVE_CALLBACK_ID, 20, function() self:SentinelWave() end)
 end
 
 function mod:BigAddWave()
-	local msg = CL.count:format(self:GetRename("adds", 2), timers.bigAddWaveCount)
-	self:StopBar(msg)
-	self:Message("adds", "yellow", msg, 1331089)
+	local text = CL.count:format(self:GetRename("adds", 2), timers.bigAddWaveCount)
+	self:StopBar(text)
+	self:Message("adds", "yellow", text, 1331089)
 	timers.bigAddWaveCount = timers.bigAddWaveCount + 1
-	local nextBarText = CL.count:format(self:GetRename("adds", 2), timers.bigAddWaveCount)
-	self:Bar("adds", 60, nextBarText, 1331089)
+	self:Bar("adds", 60, CL.count:format(self:GetRename("adds", 2), timers.bigAddWaveCount), 1331089)
 	self:ScheduleCallback(BIG_ADD_WAVE_CALLBACK_ID, 60, function() self:BigAddWave() end)
 	self:PlaySound("adds", "info")
 end
 
 function mod:Debilitate()
 	if self:GetStage() ~= 1 then return end
-	local msg = CL.count:format(self:GetRename(1307882), timers.debilitateCount)
-	self:StopBar(msg)
-	self:Message(1307882, "orange", msg)
+	local text = CL.count:format(self:GetRename(1307882), timers.debilitateCount)
+	self:StopBar(text)
+	self:Message(1307882, "orange", text)
 	timers.debilitateCount = timers.debilitateCount + 1
-	local nextBarText = CL.count:format(self:GetRename(1307882), timers.debilitateCount)
-	self:Bar(1307882, 30, nextBarText)
+	self:Bar(1307882, 30, CL.count:format(self:GetRename(1307882), timers.debilitateCount))
 	self:ScheduleCallback(1307882, 30, function() self:Debilitate() end)
 	self:PlaySound(1307882, "alert")
 end
@@ -901,8 +935,7 @@ end
 function mod:CheckLunarRageCast(castBarID, unit)
 	local castStart = castCollector[castBarID]
 	if not castStart or castSpellIDs[castBarID] or self:GetStage() ~= 1 then return end
-	local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
-	if currentCastBarID ~= castBarID then
+	if self:UnitCastBarID(unit) ~= castBarID then
 		clearCastEntry(castBarID, false)
 		return
 	end
@@ -943,29 +976,46 @@ function mod:LucentBeam(elapsedCast, isFallback)
 	if math.abs(castStart - timers.prevLucentBeamCastStart) < 0.15 then return end
 	timers.prevLucentBeamCastStart = castStart
 
-	if not lucentBeamTrackers.firstLucentBeamWaveDone and castStart - timers.pullTime < 22 then
-		lucentBeamTrackers.firstLucentBeamWaveDone = true
+	if not lucentBeamTrackers.isFirstLucentBeamWaveDone and castStart - timers.pullTime < 22 then
+		lucentBeamTrackers.isFirstLucentBeamWaveDone = true
 		for i = 1, 2 do
 			local huntress = lucentBeamTrackers.huntresses[i]
-			huntress.savedLucentBeamTime = huntress.nextLucentBeamTime
-			huntress.nextLucentBeamTime = castStart + 31.55
+			huntress.nextLucentBeamTime = castStart + huntress.cooldown
 			huntress.lastLucentBeamCastTime = castStart
 			huntress.isAlive = true
 		end
 	else
-		local matchedAny = false
+		local matchedHuntress = nil
+		local closestTimeDifference = 9999
 		for i = 1, 2 do
 			local huntress = lucentBeamTrackers.huntresses[i]
-			if huntress.isAlive and castStart - huntress.lastLucentBeamCastTime >= 10 and math.abs(castStart - huntress.nextLucentBeamTime) < 1.5 then
-				huntress.savedLucentBeamTime = huntress.nextLucentBeamTime
-				huntress.nextLucentBeamTime = castStart + 31.55
-				huntress.lastLucentBeamCastTime = castStart
-				matchedAny = true
+			if huntress.isAlive and castStart - huntress.lastLucentBeamCastTime >= 10 then
+				local timeDifference = math.abs(castStart - huntress.nextLucentBeamTime)
+				if timeDifference < closestTimeDifference then
+					closestTimeDifference = timeDifference
+					matchedHuntress = huntress
+				end
 			end
 		end
-		if not matchedAny then
-			local matchedHuntress = nil
-			local closestTimeDifference = 9999
+		if not matchedHuntress or closestTimeDifference > 2.5 then
+			for i = 1, #lucentBeamTrackers.pendingLunarRageTimes do
+				local lunarRageTime = lucentBeamTrackers.pendingLunarRageTimes[i]
+				if math.abs(castStart - (lunarRageTime + 20.63)) < 2.5 then
+					for j = 1, 2 do
+						local huntress = lucentBeamTrackers.huntresses[j]
+						if not huntress.hasCastLunarRage and castStart - huntress.lastLucentBeamCastTime >= 10 then
+							huntress.hasCastLunarRage = true
+							matchedHuntress = huntress
+							closestTimeDifference = 0
+							table.remove(lucentBeamTrackers.pendingLunarRageTimes, i)
+							break
+						end
+					end
+					break
+				end
+			end
+		end
+		if not matchedHuntress or closestTimeDifference > 2.5 then
 			for i = 1, 2 do
 				local huntress = lucentBeamTrackers.huntresses[i]
 				if castStart - huntress.lastLucentBeamCastTime >= 10 then
@@ -976,26 +1026,38 @@ function mod:LucentBeam(elapsedCast, isFallback)
 					end
 				end
 			end
-			if matchedHuntress then
-				matchedHuntress.isAlive = true
-				matchedHuntress.savedLucentBeamTime = matchedHuntress.nextLucentBeamTime
-				matchedHuntress.nextLucentBeamTime = castStart + 31.55
-				matchedHuntress.lastLucentBeamCastTime = castStart
+		end
+		if matchedHuntress then
+			matchedHuntress.isAlive = true
+			matchedHuntress.nextLucentBeamTime = castStart + matchedHuntress.cooldown
+			matchedHuntress.lastLucentBeamCastTime = castStart
+			local otherHuntress = matchedHuntress == lucentBeamTrackers.huntresses[1] and lucentBeamTrackers.huntresses[2] or lucentBeamTrackers.huntresses[1]
+			for i = #lucentBeamTrackers.pendingLunarRageTimes, 1, -1 do
+				local lunarRageTime = lucentBeamTrackers.pendingLunarRageTimes[i]
+				if castStart >= lunarRageTime and castStart < lunarRageTime + 19.5 and not otherHuntress.hasCastLunarRage then
+					otherHuntress.hasCastLunarRage = true
+					local afterLunarRage = lunarRageTime + 20.63
+					if afterLunarRage > otherHuntress.nextLucentBeamTime then
+						otherHuntress.nextLucentBeamTime = afterLunarRage
+					end
+					table.remove(lucentBeamTrackers.pendingLunarRageTimes, i)
+					break
+				end
 			end
 		end
 	end
 
 	if now - timers.prevLucentBeam >= 3 then
 		timers.prevLucentBeam = castStart
-		local msg = CL.count:format(self:GetRename(1288490), timers.lucentBeamCount)
-		self:StopBar(msg)
-		if lucentBeamTrackers.activeLucentBeamBarText == msg then
+		local text = CL.count:format(self:GetRename(1288490), timers.lucentBeamCount)
+		self:StopBar(text)
+		if lucentBeamTrackers.activeLucentBeamBarText == text then
 			lucentBeamTrackers.activeLucentBeamBarText = nil
 			lucentBeamTrackers.activeLucentBeamBarEndTime = 0
 		end
-		self:Message(1288490, "orange", msg)
+		self:Message(1288490, "orange", text)
 		if not isFallback and elapsedCast < 0.8 then
-			self:CastBar(1288490, 1.0 - elapsedCast, msg)
+			self:CastBar(1288490, 1.0 - elapsedCast, text)
 		end
 		timers.lucentBeamCount = timers.lucentBeamCount + 1
 		updateLucentBeamBar(now)
@@ -1015,46 +1077,33 @@ function mod:LunarRage(elapsedCast)
 	local firstHuntress = lucentBeamTrackers.huntresses[1]
 	local secondHuntress = lucentBeamTrackers.huntresses[2]
 	local castingHuntress = nil
-	local otherHuntress = nil
-	if not firstHuntress.hasCastLunarRage and not secondHuntress.hasCastLunarRage then
-		if secondHuntress.nextLucentBeamTime < firstHuntress.nextLucentBeamTime then
-			castingHuntress = secondHuntress
-			otherHuntress = firstHuntress
-		else
-			castingHuntress = firstHuntress
-			otherHuntress = secondHuntress
-		end
-	elseif not firstHuntress.hasCastLunarRage then
-		castingHuntress = firstHuntress
-		otherHuntress = secondHuntress
-	elseif not secondHuntress.hasCastLunarRage then
+	if firstHuntress.hasCastLunarRage and not secondHuntress.hasCastLunarRage then
 		castingHuntress = secondHuntress
-		otherHuntress = firstHuntress
+	elseif secondHuntress.hasCastLunarRage and not firstHuntress.hasCastLunarRage then
+		castingHuntress = firstHuntress
+	elseif not firstHuntress.hasCastLunarRage and not secondHuntress.hasCastLunarRage then
+		if firstHuntress.isAlive and not secondHuntress.isAlive then
+			castingHuntress = firstHuntress
+		elseif secondHuntress.isAlive and not firstHuntress.isAlive then
+			castingHuntress = secondHuntress
+		else
+			lucentBeamTrackers.pendingLunarRageTimes[#lucentBeamTrackers.pendingLunarRageTimes + 1] = castStart
+		end
 	end
 	if castingHuntress then
-		if castStart - castingHuntress.lastLucentBeamCastTime < 1.5 and castStart - otherHuntress.lastLucentBeamCastTime >= 10 then
-			otherHuntress.savedLucentBeamTime = otherHuntress.nextLucentBeamTime
-			otherHuntress.nextLucentBeamTime = castingHuntress.nextLucentBeamTime
-			otherHuntress.lastLucentBeamCastTime = castingHuntress.lastLucentBeamCastTime
-			castingHuntress.nextLucentBeamTime = castingHuntress.savedLucentBeamTime
-			castingHuntress.lastLucentBeamCastTime = -99
-		elseif castStart - castingHuntress.lastLucentBeamCastTime < 0.95 then
-			castingHuntress.nextLucentBeamTime = castingHuntress.savedLucentBeamTime
-			castingHuntress.lastLucentBeamCastTime = -99
-		end
 		castingHuntress.hasCastLunarRage = true
 		castingHuntress.isAlive = true
 		local afterLunarRage = castStart + 20.63
 		if afterLunarRage > castingHuntress.nextLucentBeamTime then
 			castingHuntress.nextLucentBeamTime = afterLunarRage
 		end
-		updateLucentBeamBar(now)
 	end
+	updateLucentBeamBar(now)
 
-	local msg = CL.count:format(self:GetRename(1306794), timers.lunarRageCount)
-	self:Message(1306794, "red", msg)
+	local text = CL.count:format(self:GetRename(1306794), timers.lunarRageCount)
+	self:Message(1306794, "red", text)
 	if elapsedCast < 4.5 then
-		self:CastBar(1306794, 5.0 - elapsedCast, msg)
+		self:CastBar(1306794, 5.0 - elapsedCast, text)
 	end
 	timers.lunarRageCount = timers.lunarRageCount + 1
 	self:PlaySound(1306794, "warning")
@@ -1073,18 +1122,19 @@ function mod:Stage2()
 	self:CancelCallback(1288490)
 	self:CancelCallback(LUCENT_BEAM_EXPIRE_CALLBACK_ID)
 	self:CancelCallback(RAID_TARGET_POLL_CALLBACK_ID)
-	self:CancelCallback(STAGE2_CAST_CALLBACK_ID)
 	for castBarID in next, castCollector do
 		self:CancelCallback(castBarID)
 	end
 	castCollector = {}
 	castSpellIDs = {}
 	lunarRageDoneUnits = {}
-	polledHuntressUnits = {}
+	availableHuntressUnits = {}
 	stage2Cast = { units = {} }
-	polledBoss = { units = {} }
-	timers.prevCycloneWasFallback = false
-	timers.prismaticAfflictionWasCancelled = false
+	availableBossUnits = {}
+	polledBoss = {}
+	lucentBeamTrackers.pendingLunarRageTimes = {}
+	timers.isPrevCycloneFallback = false
+	timers.isPrismaticAfflictionCancelled = false
 	timers.prevPrismaticAfflictionCancelTime = 0
 	timers.activeCrystallizeEndTime = 0
 
@@ -1097,24 +1147,19 @@ function mod:Stage2()
 		self:StopCastBar(lunarRageChannel.castBarText)
 		lunarRageChannel = { start = 0 }
 	end
-	local debilitateText = CL.count:format(self:GetRename(1307882), timers.debilitateCount)
-	self:StopBar(debilitateText)
+	self:StopBar(CL.count:format(self:GetRename(1307882), timers.debilitateCount))
 
 	local now = GetTime()
 	timers.stage2StartTime = now
 	timers.nextCycloneTargetTime = now + 13.7
-	local stageText = self:GetRename("stages", 1)
-	self:Message("stages", "cyan", stageText, false)
+	self:Message("stages", "cyan", self:GetRename("stages", 1), false)
 	self:PlaySound("stages", "long")
 
-	local crystallizeText = CL.count:format(self:GetRename(1293889), timers.crystallizeCount)
-	local cycloneText = CL.count:format(self:GetRename(1289916), timers.cycloneCount)
-
 	timers.nextCrystallizeTime = now + 3.6
-	self:Bar(1293889, 3.6, crystallizeText) -- Crystallize
+	self:Bar(1293889, 3.6, CL.count:format(self:GetRename(1293889), timers.crystallizeCount)) -- Crystallize
 	self:ScheduleCallback(1293889, 3.6, function() self:Crystallize() end)
 
-	self:Bar(1289916, 13.6, cycloneText) -- Cyclone
+	self:Bar(1289916, 13.6, CL.count:format(self:GetRename(1289916), timers.cycloneCount)) -- Cyclone
 	self:ScheduleCallback(1289916, 16.0, function() self:Cyclone(2.4, true) end)
 
 	scanRaidTargets()
@@ -1122,18 +1167,18 @@ end
 
 function mod:Crystallize()
 	local now = GetTime()
-	local msg = CL.count:format(self:GetRename(1293889), timers.crystallizeCount)
-	self:StopBar(msg)
-	self:Message(1293889, "cyan", msg)
+	local text = CL.count:format(self:GetRename(1293889), timers.crystallizeCount)
+	self:StopBar(text)
+	self:Message(1293889, "cyan", text)
 
-	local bossStunned = timers.prevCyclone == 0 or now - timers.prevCyclone >= 3.68
-	if bossStunned then
+	local isBossStunned = timers.prevCyclone == 0 or now - timers.prevCyclone >= 3.68
+	if isBossStunned then
 		timers.activeCrystallizeEndTime = now + 10.0
-		self:CastBar(1293889, 10, msg)
+		self:CastBar(1293889, 10, text)
 		if timers.nextCycloneTargetTime > 0 and timers.nextCycloneTargetTime <= now + 10.2 then
-			local minCycloneTime = now + 10.6
-			if stage2Cast.spellID == 1286043 or polledBoss.castSpellID == 1286043 or (timers.prismaticAfflictionWasCancelled and now - timers.prevPrismaticAfflictionCancelTime < 1.5) then
-				minCycloneTime = now + 13.0
+			local minCycloneTime = now + 10.0
+			if stage2Cast.spellID == 1286043 or polledBoss.castSpellID == 1286043 or (timers.isPrismaticAfflictionCancelled and now - timers.prevPrismaticAfflictionCancelTime < 1.5) then
+				minCycloneTime = now + 12.1
 			end
 			extendCycloneBar(minCycloneTime, now)
 		end
@@ -1143,9 +1188,8 @@ function mod:Crystallize()
 
 	local nextDelay = timers.crystallizeCount == 1 and 41.4 or 45.0
 	timers.crystallizeCount = timers.crystallizeCount + 1
-	local nextBarText = CL.count:format(self:GetRename(1293889), timers.crystallizeCount)
 	timers.nextCrystallizeTime = now + nextDelay
-	self:Bar(1293889, nextDelay, nextBarText)
+	self:Bar(1293889, nextDelay, CL.count:format(self:GetRename(1293889), timers.crystallizeCount))
 	self:ScheduleCallback(1293889, nextDelay, function() self:Crystallize() end)
 	self:PlaySound(1293889, "info")
 end
@@ -1154,34 +1198,39 @@ function mod:Cyclone(elapsedCast, isFallback)
 	elapsedCast = elapsedCast or 0
 	self:CancelCallback(1289916)
 	local now = GetTime()
-	local isResync = now - timers.prevCyclone < 15
-	if isResync and (isFallback or not timers.prevCycloneWasFallback) then return end
+	local isFallbackCorrection = now - timers.prevCyclone < 20
+	if isFallbackCorrection and (isFallback or not timers.isPrevCycloneFallback) then return end
 	timers.prevCyclone = now - elapsedCast
-	timers.prevCycloneWasFallback = isFallback and true or false
+	timers.isPrevCycloneFallback = isFallback and true or false
 
-	local msg = CL.count:format(self:GetRename(1289916), isResync and (timers.cycloneCount - 1) or timers.cycloneCount)
-	if not isResync then
-		self:StopBar(msg)
-		self:Message(1289916, "yellow", msg)
+	local text = CL.count:format(self:GetRename(1289916), isFallbackCorrection and (timers.cycloneCount - 1) or timers.cycloneCount)
+	if not isFallbackCorrection then
+		self:StopBar(text)
+		self:Message(1289916, "yellow", text)
 		timers.cycloneCount = timers.cycloneCount + 1
 	end
 	if not isFallback and elapsedCast < 1.8 then
-		stage2Cast.castBarText = msg
-		self:CastBar(1289916, 2.0 - elapsedCast, msg)
+		stage2Cast.castBarText = text
+		self:CastBar(1289916, 2.0 - elapsedCast, text)
 	end
-	local nextBarText = CL.count:format(self:GetRename(1289916), timers.cycloneCount)
-	local targetTime = timers.prevCyclone + 23.0
-	local minBarDuration = 22.1 - elapsedCast
-	local maxBarDuration = 25.5 - elapsedCast
-	if timers.nextCrystallizeTime > 0 and timers.prevCyclone + 22.1 >= timers.nextCrystallizeTime and targetTime <= timers.nextCrystallizeTime + 10.2 then
-		targetTime = timers.nextCrystallizeTime + 10.6
-		minBarDuration = targetTime - now
-		maxBarDuration = minBarDuration + 2.6
+	local targetTime = timers.prevCyclone + 42.5
+	local minBarDuration = 42.0 - elapsedCast
+	local maxBarDuration = 45.5 - elapsedCast
+	if timers.nextCrystallizeTime > 0 then
+		local checkCrystallize = timers.nextCrystallizeTime
+		while targetTime > checkCrystallize + 10.2 do
+			checkCrystallize = checkCrystallize + 45.0
+		end
+		if targetTime >= checkCrystallize and targetTime <= checkCrystallize + 10.2 then
+			targetTime = checkCrystallize + 10.5
+			minBarDuration = (checkCrystallize + 10.0) - now
+			maxBarDuration = minBarDuration + 3.5
+		end
 	end
 	timers.nextCycloneTargetTime = targetTime
-	self:CDBar(1289916, {minBarDuration, maxBarDuration}, nextBarText)
-	self:ScheduleCallbackAt(1289916, targetTime + 4.0, function() self:Cyclone(4.0, true) end)
-	if not isResync then
+	self:CDBar(1289916, {minBarDuration, maxBarDuration}, CL.count:format(self:GetRename(1289916), timers.cycloneCount))
+	self:ScheduleCallbackAt(1289916, targetTime + 6.0, function() self:Cyclone(6.0, true) end)
+	if not isFallbackCorrection then
 		self:PlaySound(1289916, "warning")
 	end
 end
@@ -1190,40 +1239,41 @@ function mod:PrismaticAffliction(elapsedCast)
 	elapsedCast = elapsedCast or 0
 	local now = GetTime()
 	if now - timers.prevPrismaticAffliction < 15 then return end
-	local savedPrev = timers.prevPrismaticAffliction
+	local savedPrevPrismaticAffliction = timers.prevPrismaticAffliction
 	timers.prevPrismaticAffliction = now - elapsedCast
-	timers.prismaticAfflictionWasCancelled = false
+	timers.isPrismaticAfflictionCancelled = false
 
-	local msg = CL.count:format(self:GetRename(1286043), timers.prismaticAfflictionCount)
-	self:StopBar(msg)
-	self:Message(1286043, "red", msg)
+	local text = CL.count:format(self:GetRename(1286043), timers.prismaticAfflictionCount)
+	self:StopBar(text)
+	self:Message(1286043, "red", text)
 	timers.prismaticAfflictionCount = timers.prismaticAfflictionCount + 1
 	local nextBarText = CL.count:format(self:GetRename(1286043), timers.prismaticAfflictionCount)
-	local targetTime = timers.prevPrismaticAffliction + 47.3
-	local barDuration = 47.3 - elapsedCast
-	local blockedByCrystallize = false
+	local targetTime = timers.prevPrismaticAffliction + 63.0
+	local minBarDuration = 62.0 - elapsedCast
+	local maxBarDuration = 64.5 - elapsedCast
+	local isBlockedByCrystallize = false
 	if timers.nextCrystallizeTime > 0 then
 		local checkCrystallize = timers.nextCrystallizeTime
-		if targetTime > checkCrystallize + 10.2 then
+		while targetTime > checkCrystallize + 10.2 do
 			checkCrystallize = checkCrystallize + 45.0
 		end
-		if targetTime >= checkCrystallize and targetTime <= checkCrystallize + 10.2 then
+		if targetTime >= checkCrystallize - 0.5 and targetTime <= checkCrystallize + 10.2 then
 			targetTime = checkCrystallize + 10.0
-			blockedByCrystallize = true
+			isBlockedByCrystallize = true
 		end
 	end
-	if blockedByCrystallize then
+	if isBlockedByCrystallize then
 		local remainingSeconds = targetTime - now
 		self:CDBar(1286043, {remainingSeconds, remainingSeconds + 3.0}, nextBarText)
 	else
-		self:Bar(1286043, barDuration, nextBarText)
+		self:CDBar(1286043, {minBarDuration, maxBarDuration}, nextBarText)
 	end
 	if elapsedCast < 1.8 then
-		stage2Cast.savedPrismaticAfflictionTime = savedPrev
-		stage2Cast.castBarText = msg
+		stage2Cast.savedPrismaticAfflictionTime = savedPrevPrismaticAffliction
+		stage2Cast.castBarText = text
 		stage2Cast.prismaticAfflictionNextBarText = nextBarText
-		self:CastBar(1286043, 2.0 - elapsedCast, msg)
+		self:CastBar(1286043, 2.0 - elapsedCast, text)
 	end
-	extendCycloneBar(timers.prevPrismaticAffliction + 3.2, now)
+	extendCycloneBar(timers.prevPrismaticAffliction + 2.1, now)
 	self:PlaySound(1286043, "alarm")
 end

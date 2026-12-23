@@ -14,8 +14,10 @@ mod:SetUsesRangeChecks(true)
 --
 
 local castCollector = {}
-local activeCastUnits = {}
-local activeCastStart = nil
+local activeCast = {
+	start = nil,
+	units = {},
+}
 local activeCastBarText = nil
 local passionNovaCount = 1
 local outWithABangCount = 1
@@ -70,8 +72,7 @@ end
 
 function mod:OnEncounterStart()
 	castCollector = {}
-	activeCastUnits = {}
-	activeCastStart = nil
+	activeCast = { units = {} }
 	activeCastBarText = nil
 	passionNovaCount = 1
 	outWithABangCount = 1
@@ -90,7 +91,7 @@ function mod:OnEncounterStart()
 	self:Bar(1292397, 15.65, CL.count:format(self:GetRename(1292397), outWithABangCount)) -- Out With a Bang
 	self:ScheduleCallbackAt(1292397, nextOutWithABangTime, function() self:OutWithABangTimer() end)
 
-	self:CDBar(1292375, 25.2, CL.count:format(self:GetRename(1292375), primalAttractionCount)) -- Primal Attraction
+	self:CDBar(1292375, 25.0, CL.count:format(self:GetRename(1292375), primalAttractionCount)) -- Primal Attraction
 	self:ScheduleCallbackAt(1292375, nextPrimalAttractionTime + 2.5, function() self:PrimalAttractionFallback() end)
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
@@ -105,26 +106,24 @@ end
 --
 
 local function getActiveCastUnit()
-	for trackedCastBarID, unit in next, activeCastUnits do
-		local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
-		if currentCastBarID == trackedCastBarID then
+	for trackedCastBarID, unit in next, activeCast.units do
+		if mod:UnitCastBarID(unit) == trackedCastBarID then
 			return unit
 		end
-		activeCastUnits[trackedCastBarID] = nil
+		activeCast.units[trackedCastBarID] = nil
 		castCollector[trackedCastBarID] = nil
 	end
-	activeCastStart = nil
-	activeCastUnits = {}
+	activeCast = { units = {} }
 	return nil
 end
 
 local function clearCastEntry(castBarID, isSucceeded)
 	if not castBarID then return end
 	local castStart = castCollector[castBarID]
-	local wasActiveUnit = activeCastUnits[castBarID]
+	local wasActiveUnit = activeCast.units[castBarID]
 	castCollector[castBarID] = nil
-	activeCastUnits[castBarID] = nil
-	if wasActiveUnit or (castStart and activeCastStart == castStart) then
+	activeCast.units[castBarID] = nil
+	if wasActiveUnit or (castStart and activeCast.start == castStart) then
 		if not isSucceeded and getActiveCastUnit() then
 			return
 		end
@@ -134,8 +133,7 @@ local function clearCastEntry(castBarID, isSucceeded)
 			end
 			activeCastBarText = nil
 		end
-		activeCastStart = nil
-		activeCastUnits = {}
+		activeCast = { units = {} }
 		castCollector = {}
 	end
 end
@@ -146,21 +144,20 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	local now = GetTime()
 	if not castGUID then
-		if activeCastStart and now - activeCastStart < 2.5 then
-			castCollector[castBarID] = activeCastStart
-			activeCastUnits[castBarID] = unit
+		if activeCast.start and now - activeCast.start < 2.5 then
+			castCollector[castBarID] = activeCast.start
+			activeCast.units[castBarID] = unit
 		end
 		return
 	end
 
-	if activeCastStart and now - activeCastStart < 0.8 then
-		castCollector[castBarID] = activeCastStart
-		activeCastUnits[castBarID] = unit
+	if activeCast.start and now - activeCast.start < 0.8 then
+		castCollector[castBarID] = activeCast.start
+		activeCast.units[castBarID] = unit
 		return
 	end
 
-	activeCastStart = now
-	activeCastUnits = { [castBarID] = unit }
+	activeCast = { start = now, units = { [castBarID] = unit } }
 	castCollector = { [castBarID] = now }
 	self:PassionNova()
 end
@@ -184,7 +181,7 @@ function mod:CHAT_MSG_MONSTER_YELL()
 		or (prevPrimalAttraction > 0 and now - prevPrimalAttraction >= 39.5)
 	if not inPrimalAttractionWindow then return end
 
-	self:PrimalAttraction(0.1)
+	self:PrimalAttraction(0.1, false)
 end
 
 function mod:PassionNova()
@@ -210,7 +207,7 @@ end
 
 function mod:OutWithABangTimer()
 	outWithABangCount = outWithABangCount + 1
-	nextOutWithABangTime = nextOutWithABangTime + 30.4
+	nextOutWithABangTime = nextOutWithABangTime + 30.41
 	local remaining = nextOutWithABangTime - GetTime()
 	if remaining > 0 then
 		self:Bar(1292397, remaining, CL.count:format(self:GetRename(1292397), outWithABangCount))
@@ -218,12 +215,23 @@ function mod:OutWithABangTimer()
 	end
 end
 
-function mod:PrimalAttraction(offset)
+function mod:PrimalAttraction(offset, isFallback)
 	offset = offset or 0
 	local now = GetTime()
 	if prevPrimalAttraction > 0 and now - prevPrimalAttraction < 35 then return end
 	prevPrimalAttraction = now - offset
 	self:CancelCallback(1292375)
+
+	if not isFallback and primalAttractionCount == 1 and outWithABangCount == 2 then
+		nextOutWithABangTime = prevPrimalAttraction + 20.67
+		local remaining = nextOutWithABangTime - now
+		if remaining > 0 then
+			local outWithABangText = CL.count:format(self:GetRename(1292397), outWithABangCount)
+			self:StopBar(outWithABangText)
+			self:Bar(1292397, {remaining, 30.41}, outWithABangText)
+			self:ScheduleCallbackAt(1292397, nextOutWithABangTime, function() self:OutWithABangTimer() end)
+		end
+	end
 
 	self:StopBar(CL.count:format(self:GetRename(1292375), primalAttractionCount))
 	primalAttractionCount = primalAttractionCount + 1
@@ -235,5 +243,5 @@ end
 function mod:PrimalAttractionFallback()
 	local now = GetTime()
 	local elapsed = now - nextPrimalAttractionTime
-	self:PrimalAttraction(elapsed)
+	self:PrimalAttraction(elapsed, true)
 end

@@ -63,7 +63,7 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1292328, soundOnApplied = "alert", dispel = "poison"}, -- Ruinous Blight
+	{1292328, soundOnApplied = "alert", dispel = "poison", note = CL.poison}, -- Ruinous Blight
 	{1308207, soundOnApplied = "warning"}, -- Fixate
 })
 
@@ -140,8 +140,7 @@ end
 
 local function isKhalithChanneling()
 	for khalithUnit in next, khalithUnits do
-		local channelCastBarID = select(11, UnitChannelInfo(khalithUnit))
-		if channelCastBarID then
+		if mod:UnitChannelBarID(khalithUnit) then
 			return true
 		end
 	end
@@ -151,8 +150,7 @@ end
 local function hasOtherCastingUnit(stoppedCastBarID, spellID)
 	for otherUnit, otherCastBarID in next, activeStartCastBarIDByUnit do
 		if otherCastBarID ~= stoppedCastBarID and castSpellIDs[otherCastBarID] == spellID then
-			local currentCastBarID = select(10, UnitCastingInfo(otherUnit))
-			if currentCastBarID == otherCastBarID then
+			if mod:UnitCastBarID(otherUnit) == otherCastBarID then
 				return true
 			end
 		end
@@ -168,8 +166,7 @@ local function resetUnitTracking(unit, checkChannel)
 	khalithUnits[unit] = nil
 	arraxUnits[unit] = nil
 	if checkChannel and mod:UnitLevel(unit) == -1 and UnitCanAttack("player", unit) then
-		local _, _, _, _, _, _, _, _, _, _, channelCastBarID = UnitChannelInfo(unit)
-		if channelCastBarID then
+		if mod:UnitChannelBarID(unit) then
 			khalithUnits[unit] = true
 			if prevFixateChannelStart > 0 then
 				activeChannelByUnit[unit] = prevFixateChannelStart
@@ -297,8 +294,7 @@ end
 function mod:CheckCoiledGallows(castBarID, unit)
 	local castStart = castCollector[castBarID]
 	if not castStart or castSpellIDs[castBarID] then return end
-	local _, _, _, _, _, _, _, _, _, currentCastBarID = UnitCastingInfo(unit)
-	if currentCastBarID ~= castBarID then
+	if self:UnitCastBarID(unit) ~= castBarID then
 		if activeStartCastBarIDByUnit[unit] == castBarID then
 			activeStartCastBarIDByUnit[unit] = nil
 		end
@@ -315,7 +311,7 @@ end
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 	local castStart = castCollector[castBarID]
-	local castSpellID =  castSpellIDs[castBarID]
+	local castSpellID = castSpellIDs[castBarID]
 	if castStart then
 		lastCastStartByUnit[unit] = nil
 		if activeStartCastBarIDByUnit[unit] == castBarID then
@@ -366,7 +362,7 @@ end
 local function handleCastCancel(unit, castBarID)
 	if not castBarID then return end
 	local castStart = castCollector[castBarID]
-	local castSpellID =  castSpellIDs[castBarID]
+	local castSpellID = castSpellIDs[castBarID]
 	if castStart then
 		lastCastStartByUnit[unit] = nil
 		if activeStartCastBarIDByUnit[unit] == castBarID then

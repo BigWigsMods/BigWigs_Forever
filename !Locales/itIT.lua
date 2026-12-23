@@ -50,6 +50,10 @@ BigWigsAPI.SetBossModuleLocale("Nythus the Dreambound", {
 
 BigWigsAPI.SetBossModuleLocale("The Wild King", {
 	--bossName = "The Wild King",
+	--human_form = "Human Form",
+	--human_form_desc = "Warn when the Wild King is in Human Form and show a timer until the next Human Form.",
+	--beast_form = "Beast Form",
+	--beast_form_desc = "Warn when the Wild King enters a Beast Form and show a timer until the next Beast Form.",
 })
 
 -- Onyxia's Lair
@@ -95,4 +99,9 @@ BigWigsAPI.SetBossModuleLocale("Sonya Darkhallow", {
 
 BigWigsAPI.SetBossModuleLocale("Umbrinoth", {
 	--bossName = "Umbrinoth",
+	fel_imps = "Vilimp",
+	enraged_felguard = "Vilguardia Rabbiosa",
+	felhunters = "Vilsegugi",
+	--run_away_from_boss = "Run away from boss",
+	--["1308537_desc"] = "Show a message when you defeat this boss to run away from the boss.\n\nThe death of a Pit Lord causes a violent tear in the twisting nether that rends outward, dealing 3,907 Fire damage to enemies within 15 yds.",
 })
