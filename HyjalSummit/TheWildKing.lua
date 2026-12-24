@@ -31,7 +31,7 @@ local isWildFormPending = false
 local hasWildFormStarted = false
 local savageSlamCount = 1
 local prevSavageSlam = 0
-local activeSavageSlamCastBarText = nil
+local isSavageSlamCastBarActive = false
 local pendingSavageSlamBarText = nil
 local addSpawnCount = 0
 local addSpawnTime = 0
@@ -40,6 +40,7 @@ local isConvokeTheSpiritsActive = false
 local pendingWildSpiritSpawnTime = 0
 local lastWildSpiritSpawnTime = 0
 local prevFixate = 0
+local prevAssimilation = 0
 
 --------------------------------------------------------------------------------
 -- Localization
@@ -61,16 +62,16 @@ mod.displayName = L.bossName
 --
 
 mod:SetRenames({
-	["stages"] = {CL.stage:format(2), original = false, notes = {CL.stage:format(2)}}, -- Stages
+	["stages"] = {CL.percent:format(45, CL.stage:format(2)), notes = {CL.messageSpecificHealth:format(45)}, original = false}, -- Stages
 	["human_form"] = {L.human_form, original = false}, -- Human Form
 	["beast_form"] = {L.beast_form, original = false}, -- Beast Form
-	[1269868] = {1269868}, -- Savage Slam
+	[1269868] = {1269868, CL.cast:format(mod:SpellName(1269868)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Savage Slam
 	[1269767] = {CL.tombs}, -- Silken Tomb (Tombs)
 	[1269047] = {CL.spirit}, -- Convoke the Spirits (Spirit)
 	[1327369] = {CL.fixate}, -- Fixate (Fixate)
-	[1269150] = {1269150}, -- Wild Form
+	[1269150] = {1269150, CL.cast:format(mod:SpellName(1269150)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Wild Form
 	[1269585] = {CL.fear}, -- Dreadful Screech (Fear)
-	[1269048] = {CL.pools}, -- Assimilation (Pools)
+	[1269048] = {CL.pools, CL.underyou:format(CL.pool), notes = {CL.timerNote, CL.messageOnYouNote}, original = {1269048, CL.underyou:format(mod:SpellName(1269048))}}, -- Assimilation (Pools)
 })
 
 --------------------------------------------------------------------------------
@@ -78,29 +79,29 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1269585, soundOnApplied = "alert", dispel = "magic", mechanic = "fleeing", note = CL.fear}, -- Dreadful Screech
-	{1269624, soundOnApplied = "alert", dispel = "poison", note = CL.poison}, -- Malignancy
-	{1269603, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Dire Laceration
+	{1269585, soundOnApplied = "alert", dispel = "magic", mechanic = "fleeing", note = CL.fear}, -- Dreadful Screech (Fear)
+	{1269624, soundOnApplied = "alert", dispel = "poison", note = CL.poison}, -- Malignancy (Poison)
+	{1269603, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Dire Laceration (Tank Debuff)
 	{1269877, soundOnApplied = "alarm", mechanic = "stunned", tip = CL.debuffHitByCastNote:format(mod:SpellName(1269868))}, -- Savage Slam
 	{1327341, soundOnApplied = "info"}, -- Dreamfall
 	{1327369, soundOnApplied = "warning"}, -- Fixate
-	{1269532, soundOnApplied = "underyou", note = CL.pools, tip = CL.debuffUnderYouNote}, -- Assimilation
+	{1269532, soundOnApplied = "underyou", note = CL.pools, tip = CL.debuffUnderYouNote, isPlayerSource = true}, -- Assimilation (Pools)
 })
 
 function mod:GetOptions()
 	return {
 		"stages",
-		1269047, -- Convoke the Spirits
-		{1327369, "ME_ONLY", "ME_ONLY_EMPHASIZE"}, -- Fixate
+		1269047, -- Convoke the Spirits (Spirit)
+		{1327369, "ME_ONLY", "ME_ONLY_EMPHASIZE"}, -- Fixate (Fixate)
 		-- Stage 1
 		"human_form",
 		"beast_form",
 		{1269868, "CASTBAR"}, -- Savage Slam
-		1269767, -- Silken Tomb
+		1269767, -- Silken Tomb (Tombs)
 		-- Stage 2
 		{1269150, "CASTBAR"}, -- Wild Form
-		1269585, -- Dreadful Screech
-		1269048, -- Assimilation
+		1269585, -- Dreadful Screech (Fear)
+		1269048, -- Assimilation (Pools)
 	}, {
 		["human_form"] = CL.stage:format(1),
 		[1269150] = CL.stage:format(2),
@@ -124,7 +125,7 @@ function mod:OnEncounterStart()
 	hasWildFormStarted = false
 	savageSlamCount = 1
 	prevSavageSlam = 0
-	activeSavageSlamCastBarText = nil
+	isSavageSlamCastBarActive = false
 	pendingSavageSlamBarText = nil
 	addSpawnCount = 0
 	addSpawnTime = 0
@@ -133,6 +134,7 @@ function mod:OnEncounterStart()
 	pendingWildSpiritSpawnTime = 0
 	lastWildSpiritSpawnTime = 0
 	prevFixate = 0
+	prevAssimilation = 0
 
 	self:SetStage(1)
 
@@ -180,9 +182,9 @@ local function clearCastEntry(castBarID)
 		local cancelledCastStart = activeCast.start
 		mod:CancelCallback(1269868)
 		mod:CancelCallback(1269150)
-		if activeSavageSlamCastBarText then
-			mod:StopCastBar(activeSavageSlamCastBarText)
-			activeSavageSlamCastBarText = nil
+		if isSavageSlamCastBarActive then
+			mod:StopCastBar(1269868, 2)
+			isSavageSlamCastBarActive = false
 		end
 		activeCast = { start = nil, units = {}, isAlerted = false }
 		if wasUnalertedHumanFormCast and cancelledCastStart then
@@ -242,7 +244,7 @@ function mod:NAME_PLATE_UNIT_ADDED(_, unit)
 	addSpawnCount = addSpawnCount + 1
 end
 
-function mod:StartConvokeTheSpiritsTimer(spawnTime)
+function mod:StartConvokeTheSpiritsTimer(spawnTime) -- Spirit
 	lastWildSpiritSpawnTime = spawnTime
 	local remainingSeconds = 8.0 - (GetTime() - spawnTime)
 	if remainingSeconds <= 0.3 then
@@ -313,9 +315,9 @@ function mod:UNIT_MODEL_CHANGED(_, unit)
 		self:CancelCallback(BEAST_FORM_END_CALLBACK_ID)
 		self:BeastFormEnded(isEarlyDrop)
 		if isEarlyDrop then
-			if activeSavageSlamCastBarText then
-				self:StopCastBar(activeSavageSlamCastBarText)
-				activeSavageSlamCastBarText = nil
+			if isSavageSlamCastBarActive then
+				self:StopCastBar(1269868, 2)
+				isSavageSlamCastBarActive = false
 			end
 			if not isWildFormPending and not hasWildFormStarted then
 				isWildFormPending = true
@@ -375,7 +377,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	castCollector = { [castBarID] = now }
 	castAlerted = {}
 	activeCast = { start = now, units = { [castBarID] = unit }, isAlerted = false }
-	activeSavageSlamCastBarText = nil
+	isSavageSlamCastBarActive = false
 
 	local spellTargetName = UnitSpellTargetName(unit)
 	if spellTargetName ~= nil then
@@ -450,7 +452,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 		castCollector = {}
 		castAlerted = {}
 		activeCast = { start = nil, units = {}, isAlerted = false }
-		activeSavageSlamCastBarText = nil
+		isSavageSlamCastBarActive = false
 	else
 		castCollector[castBarID] = nil
 		castAlerted[castBarID] = nil
@@ -497,8 +499,8 @@ function mod:SavageSlam(elapsed)
 	self:Message(1269868, "red", savageSlamText)
 	local remainingSeconds = 3 - elapsed
 	if remainingSeconds > 0.3 then
-		self:CastBar(1269868, remainingSeconds, savageSlamText)
-		activeSavageSlamCastBarText = savageSlamText
+		self:CastBar(1269868, remainingSeconds, 2)
+		isSavageSlamCastBarActive = true
 	end
 	savageSlamCount = savageSlamCount + 1
 	self:PlaySound(1269868, "warning")
@@ -525,9 +527,9 @@ function mod:WildForm(elapsed)
 		self:StopBar(pendingSavageSlamBarText)
 		pendingSavageSlamBarText = nil
 	end
-	if activeSavageSlamCastBarText then
-		self:StopCastBar(activeSavageSlamCastBarText)
-		activeSavageSlamCastBarText = nil
+	if isSavageSlamCastBarActive then
+		self:StopCastBar(1269868, 2)
+		isSavageSlamCastBarActive = false
 	end
 
 	local wildFormText = self:GetRename(1269150)
@@ -537,7 +539,7 @@ function mod:WildForm(elapsed)
 
 	local remainingSeconds = 15 - elapsed
 	if remainingSeconds > 0.3 then
-		self:CastBar(1269150, remainingSeconds, wildFormText)
+		self:CastBar(1269150, remainingSeconds, 2)
 		self:Bar(1269585, remainingSeconds + 0.8, self:GetRename(1269585)) -- Dreadful Screech
 		self:ScheduleCallback(STAGE2_CALLBACK_ID, remainingSeconds, function() self:Stage2() end)
 	else
@@ -551,11 +553,12 @@ function mod:Stage2()
 	self:SetStage(2)
 
 	self:UnregisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+	self:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "AssimilationUnderYou", "player")
 	self:UnregisterEvent("UNIT_SPELLCAST_STOP")
 	self:UnregisterEvent("UNIT_SPELLCAST_INTERRUPTED")
 	self:UnregisterEvent("UNIT_MODEL_CHANGED")
 
-	self:Message("stages", "cyan", CL.percent:format(45, self:GetRename("stages", 1)), 1269150)
+	self:Message("stages", "cyan", self:GetRename("stages", 1), 1269150)
 	self:PlaySound("stages", "long")
 
 	self:Bar(1269585, 0.8, self:GetRename(1269585)) -- Dreadful Screech
@@ -565,14 +568,24 @@ function mod:Stage2()
 	self:ScheduleCallback(ASSIMILATION_CALLBACK_ID, 10.8, function() self:AssimilationPools() end)
 end
 
-function mod:DreadfulScreech()
+function mod:DreadfulScreech() -- Fear
 	local dreadfulScreechText = self:GetRename(1269585)
 	self:StopBar(dreadfulScreechText)
 	self:Message(1269585, "red", dreadfulScreechText)
 	self:PlaySound(1269585, "alarm")
 end
 
-function mod:AssimilationPools()
+function mod:AssimilationPools() -- Pools
 	self:Bar(1269048, 10.0, self:GetRename(1269048)) -- Assimilation
 	self:ScheduleCallback(ASSIMILATION_CALLBACK_ID, 10.0, function() self:AssimilationPools() end)
+end
+
+function mod:AssimilationUnderYou(_, _, _, spellID) -- Pool
+	if spellID == 1269532 then
+		local now = GetTime()
+		if now - prevAssimilation > 2 then
+			prevAssimilation = now
+			self:PersonalMessage(1269048, false, self:GetRename(1269048, 2))
+		end
+	end
 end

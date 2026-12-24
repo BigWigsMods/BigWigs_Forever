@@ -23,9 +23,9 @@ local activeCast = {
 	spellID = nil,
 	hasTarget = false,
 }
-local activeCastBarText = nil
+local activeCastBarSpellID = nil
 local activeChannelCastBarIDs = {}
-local activeHauntCastBarText = nil
+local isHauntCastBarActive = false
 local availableBossUnits = {}
 local polledBoss = {
 	unit = nil,
@@ -64,10 +64,10 @@ mod.displayName = L.bossName
 --
 
 mod:SetRenames({
-	[1269404] = {CL.tank_hit}, -- Shrouding Bolt (Tank Hit)
-	[1269546] = {CL.kick}, -- Shriek (Kick)
-	[1269872] = {1269872}, -- Haunt
-	[1270498] = {1270498}, -- Soul Tether
+	[1269404] = {CL.tank_hit, CL.cast:format(CL.tank_hit), notes = {CL.generalNote, CL.castTimerNote}, original = {1269404, CL.cast:format(mod:SpellName(1269404))}}, -- Shrouding Bolt (Tank Hit)
+	[1269546] = {CL.kick, CL.cast:format(CL.kick), notes = {CL.generalNote, CL.castTimerNote}, original = {1269546, CL.cast:format(mod:SpellName(1269546))}}, -- Shriek (Kick)
+	[1269872] = {1269872, CL.cast:format(mod:SpellName(1269872)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Haunt
+	[1270498] = {1270498, CL.cast:format(mod:SpellName(1270498)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Soul Tether
 })
 
 --------------------------------------------------------------------------------
@@ -78,17 +78,17 @@ mod:SetAuraData({
 	{1269555, 1286298, 1286299, soundOnApplied = "warning"}, -- Soul Rip
 	{1289433, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Shadow Vent
 	{1289435, soundOnApplied = "alarm", dispel = "curse"}, -- Tortured Mind
-	{1289434, soundOnApplied = "alarm", mechanic = "charmed", tip = CL.postDebuffNote:format(mod:SpellName(1289435))}, -- Cause Insanity
+	{1289434, soundOnApplied = "alarm", mechanic = "charmed", note = CL.mind_control, tip = CL.postDebuffNote:format(mod:SpellName(1289435))}, -- Cause Insanity (Mind Control)
 	{1294620, soundOnApplied = "alarm", mechanic = "fleeing"}, -- Aura of Fear
-	{1269404, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Shrouding Bolt
-	{1269546, soundOnApplied = "none", tip = CL.debuffFailureInterruptNote:format(mod:SpellName(1269546))}, -- Shriek
+	{1269404, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Shrouding Bolt (Tank Debuff)
+	{1269546, soundOnApplied = "none", mechanic = "silenced", tip = CL.debuffFailureInterruptNote:format(mod:SpellName(1269546))}, -- Shriek
 	{1270427, soundOnApplied = "none", soundOnAppliedDose = "none"}, -- Malady
 })
 
 function mod:GetOptions()
 	return {
-		{1269404, "TANK_HEALER", "CASTBAR"}, -- Shrouding Bolt
-		{1269546, "CASTBAR"}, -- Shriek
+		{1269404, "TANK_HEALER", "CASTBAR"}, -- Shrouding Bolt (Tank Hit)
+		{1269546, "CASTBAR"}, -- Shriek (Kick)
 		{1269872, "CASTBAR"}, -- Haunt
 		{1270498, "CASTBAR"}, -- Soul Tether
 	}
@@ -126,9 +126,9 @@ function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
 	activeCast = { units = {}, hasTarget = false }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	activeChannelCastBarIDs = {}
-	activeHauntCastBarText = nil
+	isHauntCastBarActive = false
 	availableBossUnits = {}
 	polledBoss = {}
 	encounterStartTime = GetTime()
@@ -192,9 +192,9 @@ local function clearCastEntry(castBarID, keepCastStart)
 			return
 		end
 		mod:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
-		if activeCastBarText then
-			mod:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
+		if activeCastBarSpellID then
+			mod:StopCastBar(activeCastBarSpellID, 2)
+			activeCastBarSpellID = nil
 		end
 		castCollector = {}
 		castSpellIDs = {}
@@ -203,11 +203,11 @@ end
 
 local function clearTrackedCastState(stopCastBar)
 	mod:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
-	if activeCastBarText then
+	if activeCastBarSpellID then
 		if stopCastBar then
-			mod:StopCastBar(activeCastBarText)
+			mod:StopCastBar(activeCastBarSpellID, 2)
 		end
-		activeCastBarText = nil
+		activeCastBarSpellID = nil
 	end
 	activeCast = { units = {}, hasTarget = false }
 	castCollector = {}
@@ -343,8 +343,8 @@ function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit, _, _, castBarID)
 	if castSpellID == 1269872 then
 		clearTrackedCastState(false)
 		activeChannelCastBarIDs = { [castBarID] = true }
-		if activeHauntCastBarText then
-			self:CastBar(1269872, 5, activeHauntCastBarText)
+		if isHauntCastBarActive then
+			self:CastBar(1269872, 5, 2)
 		end
 		return
 	elseif castDuration >= 2.5 and castDuration < 3.6 and isSoulTetherPossible(castStart, hadTarget) then
@@ -371,9 +371,9 @@ function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, unit, _, _, _, castBarID)
 	elseif activeChannelCastBarIDs[castBarID] then
 		activeChannelCastBarIDs = {}
 		polledBoss.channelStart = nil
-		if activeHauntCastBarText then
-			self:StopCastBar(activeHauntCastBarText)
-			activeHauntCastBarText = nil
+		if isHauntCastBarActive then
+			self:StopCastBar(1269872, 2)
+			isHauntCastBarActive = false
 		end
 	end
 end
@@ -431,9 +431,9 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	polledBoss.swapStart = nil
 
 	self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
-	if activeCastBarText then
-		self:StopCastBar(activeCastBarText)
-		activeCastBarText = nil
+	if activeCastBarSpellID then
+		self:StopCastBar(activeCastBarSpellID, 2)
+		activeCastBarSpellID = nil
 	end
 	local hasTarget = UnitExists(unit .. "target") and true or false
 	activeCast = {
@@ -486,11 +486,10 @@ function mod:UNIT_SPELLCAST_INTERRUPTED(_, unit, _, _, interruptedBy, castBarID)
 	local castStart = castCollector[castBarID]
 	if not castStart then return end
 	local castSpellID = castSpellIDs[castBarID] or activeCast.spellID
-	if interruptedBy and castSpellID == 1269546 and activeCastBarText then
-		local text = activeCastBarText
-		self:StopCastBar(text)
-		activeCastBarText = nil
-		self:Message(1269546, "red", CL.interrupted:format(text))
+	if interruptedBy and castSpellID == 1269546 and activeCastBarSpellID then
+		self:StopCastBar(1269546, 2)
+		activeCastBarSpellID = nil
+		self:Message(1269546, "red", CL.interrupted:format(CL.count:format(self:GetRename(1269546), shriekCount - 1)))
 	end
 	clearCastEntry(castBarID, false)
 	if castSpellID or not interruptedBy or isInSoulTether then return end
@@ -508,7 +507,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	local castSpellID = castSpellIDs[castBarID] or activeCast.spellID
 	self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 	activeCast = { units = {}, hasTarget = false }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	castCollector = {}
 	castSpellIDs = {}
 	if castSpellID or isInSoulTether then return end
@@ -583,7 +582,7 @@ function mod:PollRaidTargets()
 				end
 			else
 				if polledBoss.castStart then
-					activeCastBarText = nil
+					activeCastBarSpellID = nil
 				end
 				polledBoss = {}
 			end
@@ -620,9 +619,9 @@ function mod:PollRaidTargets()
 							confirmElapsed = 3.25
 						end
 						if now - polledBoss.castStart >= confirmElapsed then
-							if activeCastBarText then
-								self:StopCastBar(activeCastBarText)
-								activeCastBarText = nil
+							if activeCastBarSpellID then
+								self:StopCastBar(activeCastBarSpellID, 2)
+								activeCastBarSpellID = nil
 							end
 							if not polledBoss.castSpellID and not isInSoulTether then
 								local prevCastDuration = polledBoss.swapStart - polledBoss.castStart
@@ -664,15 +663,15 @@ function mod:PollRaidTargets()
 					polledBoss.castSpellID = nil
 					polledBoss.castHasTarget = false
 					polledBoss.swapStart = nil
-					if activeCastBarText then
-						self:StopCastBar(activeCastBarText)
-						activeCastBarText = nil
+					if activeCastBarSpellID then
+						self:StopCastBar(activeCastBarSpellID, 2)
+						activeCastBarSpellID = nil
 					end
 					if currentChannelBarID then
 						polledBoss.channelStart = now
 						if castSpellID == 1269872 then
-							if activeHauntCastBarText then
-								self:CastBar(1269872, 5, activeHauntCastBarText)
+							if isHauntCastBarActive then
+								self:CastBar(1269872, 5, 2)
 							end
 						elseif not castSpellID and not isInSoulTether then
 							if castDuration >= 2.5 and castDuration < 3.6 and isSoulTetherPossible(savedCastStart, hadTarget) then
@@ -699,9 +698,9 @@ function mod:PollRaidTargets()
 					if now - prevSoulTether >= 30 then
 						self:SoulTetherOver()
 					end
-				elseif activeHauntCastBarText then
-					self:StopCastBar(activeHauntCastBarText)
-					activeHauntCastBarText = nil
+				elseif isHauntCastBarActive then
+					self:StopCastBar(1269872, 2)
+					isHauntCastBarActive = false
 				end
 			end
 		end
@@ -712,7 +711,7 @@ function mod:PollRaidTargets()
 	end
 end
 
-function mod:ShroudingBolt(offset, unit)
+function mod:ShroudingBolt(offset, unit) -- Tank Hit
 	offset = offset or 0
 	local now = GetTime()
 	local castStart = now - offset
@@ -723,8 +722,8 @@ function mod:ShroudingBolt(offset, unit)
 	self:StopBar(text)
 	self:SecretTargetMessage(1269404, "purple", unit, text)
 	if offset < 1.2 then
-		self:CastBar(1269404, 1.5 - offset, text)
-		activeCastBarText = text
+		self:CastBar(1269404, 1.5 - offset, 2)
+		activeCastBarSpellID = 1269404
 	end
 	shroudingBoltCount = shroudingBoltCount + 1
 	local cooldownSeconds = 16.5 - offset
@@ -733,7 +732,7 @@ function mod:ShroudingBolt(offset, unit)
 	self:PlaySound(1269404, "info")
 end
 
-function mod:Shriek(offset, isInterrupted)
+function mod:Shriek(offset, isInterrupted) -- Kick
 	offset = offset or 0
 	local now = GetTime()
 	local castStart = now - offset
@@ -747,8 +746,8 @@ function mod:Shriek(offset, isInterrupted)
 	else
 		self:Message(1269546, "red", text)
 		if offset < 1.8 then
-			self:CastBar(1269546, 2 - offset, text)
-			activeCastBarText = text
+			self:CastBar(1269546, 2 - offset, 2)
+			activeCastBarSpellID = 1269546
 		end
 		self:PlaySound(1269546, "warning")
 	end
@@ -768,15 +767,15 @@ function mod:Haunt(offset, isChannelStart)
 	local text = CL.count:format(self:GetRename(1269872), hauntCount)
 	self:StopBar(text)
 	self:Message(1269872, "orange", text)
-	activeHauntCastBarText = text
+	isHauntCastBarActive = true
 	if isChannelStart then
-		self:CastBar(1269872, 5, text)
+		self:CastBar(1269872, 5, 2)
 		extendShroudingBoltBar(5.0, now)
 		extendShriekBar(5.0, now)
 	else
 		if offset < 1.2 then
-			self:CastBar(1269872, 1.5 - offset, text)
-			activeCastBarText = text
+			self:CastBar(1269872, 1.5 - offset, 2)
+			activeCastBarSpellID = 1269872
 		end
 		extendShroudingBoltBar(6.5 - offset, now)
 		extendShriekBar(6.5 - offset, now)
@@ -795,13 +794,13 @@ function mod:SoulTether(offset)
 	isInSoulTether = true
 
 	self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
-	if activeCastBarText then
-		self:StopCastBar(activeCastBarText)
-		activeCastBarText = nil
+	if activeCastBarSpellID then
+		self:StopCastBar(activeCastBarSpellID, 2)
+		activeCastBarSpellID = nil
 	end
-	if activeHauntCastBarText then
-		self:StopCastBar(activeHauntCastBarText)
-		activeHauntCastBarText = nil
+	if isHauntCastBarActive then
+		self:StopCastBar(1269872, 2)
+		isHauntCastBarActive = false
 	end
 
 	self:StopBar(CL.count:format(self:GetRename(1269404), shroudingBoltCount))
@@ -810,11 +809,10 @@ function mod:SoulTether(offset)
 	nextShroudingBoltTime = 0
 	nextShriekTime = 0
 
-	local text = CL.count:format(self:GetRename(1270498), soulTetherCount)
-	self:Message(1270498, "cyan", text)
+	self:Message(1270498, "cyan", CL.count:format(self:GetRename(1270498), soulTetherCount))
 	if offset < 2.5 then
-		self:CastBar(1270498, 3 - offset, text)
-		activeCastBarText = text
+		self:CastBar(1270498, 3 - offset, 2)
+		activeCastBarSpellID = 1270498
 	end
 	soulTetherCount = soulTetherCount + 1
 

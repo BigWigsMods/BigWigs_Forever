@@ -16,7 +16,7 @@ mod:SetStage(1)
 local castCollector = {}
 local castSpellIDs = {}
 local activeCast = { start = nil, units = {}, spellID = nil }
-local activeCastBarText = nil
+local activeCastBarSpellID = nil
 local chargedShotCount = 1
 local ricochetCount = 1
 local prevChargedShot = 0
@@ -40,9 +40,13 @@ mod.displayName = L.bossName
 --
 
 mod:SetRenames({
-	["stages"] = {CL.stage:format(2), CL.stage:format(3), original = false, notes = {CL.stage:format(2), CL.stage:format(3)}}, -- Stages
-	[1272771] = {CL.tank_hit}, -- Charged Shot (Tank Hit)
-	[1272758] = {1272758}, -- Ricochet
+	["stages"] = {
+		CL.percent:format(80, CL.stage:format(2)), CL.percent:format(60, CL.stage:format(3)),
+		notes = {CL.messageSpecificHealth:format(80), CL.messageSpecificHealth:format(60)},
+		original = false,
+	}, -- Stages
+	[1272771] = {CL.tank_hit, CL.cast:format(CL.tank_hit), notes = {CL.generalNote, CL.castTimerNote}, original = {1272771, CL.cast:format(mod:SpellName(1272771))}}, -- Charged Shot (Tank Hit)
+	[1272758] = {1272758, CL.cast:format(mod:SpellName(1272758)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Ricochet
 })
 
 --------------------------------------------------------------------------------
@@ -51,15 +55,15 @@ mod:SetRenames({
 
 mod:SetAuraData({
 	{1272606, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Rain of Arrows
-	{1272962, soundOnApplied = "alert"}, -- Storm Leap
+	{1272962, soundOnApplied = "alert", mechanic = "snared"}, -- Storm Leap
 	{1272973, soundOnApplied = "alert", dispel = "curse"}, -- Ruination
-	{1272982, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Rupture
+	{1272982, soundOnApplied = "warning", soundOnAppliedDose = "warning", dispel = "bleed", note = CL.tank_debuff}, -- Rupture (Tank Debuff)
 })
 
 function mod:GetOptions()
 	return {
 		"stages",
-		{1272771, "TANK_HEALER", "CASTBAR"}, -- Charged Shot
+		{1272771, "TANK_HEALER", "CASTBAR"}, -- Charged Shot (Tank Hit)
 		{1272758, "CASTBAR", "ME_ONLY_EMPHASIZE"}, -- Ricochet
 	}
 end
@@ -72,7 +76,7 @@ function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
 	activeCast = { start = nil, units = {}, spellID = nil }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	chargedShotCount = 1
 	ricochetCount = 1
 	prevChargedShot = 0
@@ -133,9 +137,9 @@ local function clearCastEntry(castBarID)
 		castCollector = {}
 		castSpellIDs = {}
 		activeCast = { start = nil, units = {}, spellID = nil }
-		if activeCastBarText then
-			mod:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
+		if activeCastBarSpellID then
+			mod:StopCastBar(activeCastBarSpellID, 2)
+			activeCastBarSpellID = nil
 		end
 	end
 end
@@ -193,7 +197,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
 	activeCast = { start = now, units = { [castBarID] = unit }, spellID = nil }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	prevChargedShotBeforeCast = nil
 	activeChargedShotNextBarText = nil
 
@@ -217,7 +221,7 @@ function mod:CheckChargedShot()
 		castCollector = {}
 		castSpellIDs = {}
 		activeCast = { start = nil, units = {}, spellID = nil }
-		activeCastBarText = nil
+		activeCastBarSpellID = nil
 		return
 	end
 	activeCast.spellID = 1272771
@@ -237,7 +241,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 		castCollector = {}
 		castSpellIDs = {}
 		activeCast = { start = nil, units = {}, spellID = nil }
-		activeCastBarText = nil
+		activeCastBarSpellID = nil
 		prevChargedShotBeforeCast = nil
 		activeChargedShotNextBarText = nil
 	else
@@ -274,9 +278,9 @@ function mod:Stage2(transitionTime)
 	activeCast = { start = nil, units = {}, spellID = nil }
 	prevChargedShotBeforeCast = nil
 	activeChargedShotNextBarText = nil
-	if activeCastBarText then
-		self:StopCastBar(activeCastBarText)
-		activeCastBarText = nil
+	if activeCastBarSpellID then
+		self:StopCastBar(activeCastBarSpellID, 2)
+		activeCastBarSpellID = nil
 	end
 
 	self:StopBar(CL.count:format(self:GetRename(1272758), ricochetCount))
@@ -303,7 +307,7 @@ function mod:Stage3(isFromCast, transitionTime)
 	end
 end
 
-function mod:ChargedShot(elapsed, unit)
+function mod:ChargedShot(elapsed, unit) -- Tank Hit
 	elapsed = elapsed or 0
 	local now = GetTime()
 	if prevChargedShot > 0 and now - prevChargedShot < 12 then return end
@@ -319,9 +323,9 @@ function mod:ChargedShot(elapsed, unit)
 	local remainingCastSeconds = 4 - elapsed
 	if remainingCastSeconds > 0.3 then
 		prevChargedShotBeforeCast = savedPrevChargedShot
-		activeCastBarText = chargedShotText
+		activeCastBarSpellID = 1272771
 		activeChargedShotNextBarText = nextChargedShotText
-		self:CastBar(1272771, remainingCastSeconds, chargedShotText)
+		self:CastBar(1272771, remainingCastSeconds, 2)
 	end
 	self:PlaySound(1272771, "warning")
 end
@@ -337,8 +341,8 @@ function mod:Ricochet(elapsed, unit)
 	self:SecretTargetMessage(1272758, "red", unit, ricochetText)
 	local remainingCastSeconds = 2 - elapsed
 	if remainingCastSeconds > 0.3 then
-		self:CastBar(1272758, remainingCastSeconds, ricochetText)
-		activeCastBarText = ricochetText
+		self:CastBar(1272758, remainingCastSeconds, 2)
+		activeCastBarSpellID = 1272758
 	end
 	ricochetCount = ricochetCount + 1
 	self:CDBar(1272758, {8.1 - elapsed, nil, 10}, CL.count:format(self:GetRename(1272758), ricochetCount))

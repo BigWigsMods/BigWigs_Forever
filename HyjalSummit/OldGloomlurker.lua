@@ -21,7 +21,7 @@ local activeCast = {
 	units = {},
 	spellID = nil,
 }
-local activeCastBarText = nil
+local isBeseechCastBarActive = false
 local availableBossUnits = {}
 local polledBoss = {
 	unit = nil,
@@ -56,7 +56,7 @@ mod.displayName = L.bossName
 
 mod:SetRenames({
 	[1271848] = {1271848}, -- Gruesome Wail
-	[1315307] = {CL.add}, -- Beseech the Mists (Add)
+	[1315307] = {CL.add, CL.cast:format(CL.add), notes = {CL.generalNote, CL.castTimerNote}, original = {1315307, CL.cast:format(mod:SpellName(1315307))}}, -- Beseech the Mists (Add)
 	[1306438] = {CL.tank_knockback}, -- Mournful Blow (Tank Knockback)
 	[1289927] = {CL.buff_other:format(CL.add, mod:SpellName(1289927)), original = false}, -- Renewing Fog
 })
@@ -68,8 +68,8 @@ mod:SetRenames({
 function mod:GetOptions()
 	return {
 		1271848, -- Gruesome Wail
-		{1315307, "CASTBAR"}, -- Beseech the Mists
-		{1306438, "TANK_HEALER"}, -- Mournful Blow
+		{1315307, "CASTBAR"}, -- Beseech the Mists (Add)
+		{1306438, "TANK_HEALER"}, -- Mournful Blow (Tank Knockback)
 		1289927, -- Renewing Fog
 	}
 end
@@ -102,7 +102,7 @@ function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	isBeseechCastBarActive = false
 	availableBossUnits = {}
 	polledBoss = {}
 	gruesomeWailCount = 1
@@ -160,9 +160,9 @@ local function clearCastEntry(castBarID)
 		if getActiveCastUnit() then
 			return
 		end
-		if activeCastBarText then
-			mod:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
+		if isBeseechCastBarActive then
+			mod:StopCastBar(1315307, 2)
+			isBeseechCastBarActive = false
 		end
 		castCollector = {}
 		castSpellIDs = {}
@@ -261,7 +261,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		start = now,
 		units = { [castBarID] = unit },
 	}
-	activeCastBarText = nil
+	isBeseechCastBarActive = false
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
 
@@ -276,7 +276,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castStart then return end
 	local castSpellID = castSpellIDs[castBarID]
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	isBeseechCastBarActive = false
 	castCollector = {}
 	castSpellIDs = {}
 	if castSpellID then return end
@@ -374,7 +374,7 @@ function mod:PollRaidTargets()
 					polledBoss.castStart = nil
 					polledBoss.castBarID = nil
 					polledBoss.castSpellID = nil
-					activeCastBarText = nil
+					isBeseechCastBarActive = false
 					if not castSpellID then
 						onBossCastEnd(now, castDuration, elapsedFromStart)
 					end
@@ -410,7 +410,7 @@ function mod:GruesomeWail(offset)
 	end
 end
 
-function mod:BeseechTheMists(offset, isSilent, isFallback)
+function mod:BeseechTheMists(offset, isSilent, isFallback) -- Add
 	offset = offset or 0
 	local now = GetTime()
 	prevBeseechTheMists = now - offset
@@ -421,8 +421,8 @@ function mod:BeseechTheMists(offset, isSilent, isFallback)
 		self:StopBar(text)
 		self:Message(1315307, "yellow", text)
 		if not isFallback and offset < 2.5 then
-			self:CastBar(1315307, 3 - offset, text)
-			activeCastBarText = text
+			self:CastBar(1315307, 3 - offset, 2)
+			isBeseechCastBarActive = true
 		end
 		beseechTheMistsCount = beseechTheMistsCount + 1
 		self:PlaySound(1315307, "long")
@@ -442,7 +442,7 @@ function mod:BeseechTheMists(offset, isSilent, isFallback)
 	end
 end
 
-function mod:MournfulBlow()
+function mod:MournfulBlow() -- Tank Knockback
 	local now = GetTime()
 	self:StopBar(CL.count:format(self:GetRename(1306438), mournfulBlowCount))
 	prevMournfulBlowTime = nextMournfulBlowTime

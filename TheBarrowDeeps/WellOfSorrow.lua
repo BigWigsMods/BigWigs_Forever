@@ -18,7 +18,7 @@ local activeCast = {
 	units = {},
 	savedPrevPowerOverwhelming = nil,
 }
-local activeCastBarText = nil
+local activeCastBarSpellID = nil
 local pullTime = 0
 local powerOverwhelmingCount = 1
 local mercilessFloodCount = 1
@@ -41,8 +41,8 @@ mod.displayName = L.bossName
 --
 
 mod:SetRenames({
-	[1311134] = {1311134}, -- Power Overwhelming
-	[1293569] = {CL.raid_damage}, -- Merciless Flood (Raid Damage)
+	[1311134] = {1311134, CL.cast:format(mod:SpellName(1311134)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Power Overwhelming
+	[1293569] = {CL.raid_damage, CL.cast:format(CL.raid_damage), notes = {CL.generalNote, CL.castTimerNote}, original = {1293569, CL.cast:format(mod:SpellName(1293569))}}, -- Merciless Flood (Raid Damage)
 	[1293400] = {CL.adds}, -- Summon Tears (Adds)
 })
 
@@ -51,15 +51,15 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1293537, soundOnApplied = "info", soundOnAppliedDose = "none"}, -- Power Overwhelming
+	{1293537, soundOnApplied = "info", soundOnAppliedDose = "none", note = CL.spread, tip = CL.debuffPossibleAfterCastNote:format(mod:SpellName(1311134)), isPlayerSource = true}, -- Power Overwhelming (Spread)
 })
 
 function mod:GetOptions()
 	return {
 		"berserk",
 		{1311134, "CASTBAR"}, -- Power Overwhelming
-		{1293569, "CASTBAR"}, -- Merciless Flood
-		1293400, -- Summon Tears
+		{1293569, "CASTBAR"}, -- Merciless Flood (Raid Damage)
+		1293400, -- Summon Tears (Adds)
 	}
 end
 
@@ -70,7 +70,7 @@ end
 function mod:OnEncounterStart()
 	castCollector = {}
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	powerOverwhelmingCount = 1
 	mercilessFloodCount = 1
 	summonTearsCount = 1
@@ -122,11 +122,11 @@ local function clearCastEntry(castBarID, isSucceeded)
 			castCollector[trackedCastBarID] = nil
 		end
 		activeCast = { units = {} }
-		if activeCastBarText then
+		if activeCastBarSpellID then
 			if not isSucceeded then
-				mod:StopCastBar(activeCastBarText)
+				mod:StopCastBar(activeCastBarSpellID, 2)
 			end
-			activeCastBarText = nil
+			activeCastBarSpellID = nil
 		end
 	end
 end
@@ -151,13 +151,13 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	local staleCastBarID = next(activeCast.units)
 	if staleCastBarID then
-		activeCastBarText = nil
+		activeCastBarSpellID = nil
 		clearCastEntry(staleCastBarID, true)
 	end
 
 	castCollector[castBarID] = now
 	activeCast = { start = now, units = { [castBarID] = unit } }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 
 	if prevPowerOverwhelming > 0 and now - prevPowerOverwhelming < 29.95 then
 		self:MercilessFlood()
@@ -180,7 +180,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 	local castStart = activeCast.start
 	local savedPrevPowerOverwhelming = activeCast.savedPrevPowerOverwhelming
-	local castBarText = activeCastBarText
+	local castBarSpellID = activeCastBarSpellID
 	local isActiveCast = castStart and (activeCast.units[castBarID] or castCollector[castBarID] == castStart)
 	clearCastEntry(castBarID, true)
 	if isActiveCast and savedPrevPowerOverwhelming then
@@ -190,8 +190,8 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 			prevPowerOverwhelming = savedPrevPowerOverwhelming
 			self:StopBar(CL.count:format(self:GetRename(1311134), powerOverwhelmingCount))
 			powerOverwhelmingCount = powerOverwhelmingCount - 1
-			if castBarText then
-				self:StopCastBar(castBarText)
+			if castBarSpellID then
+				self:StopCastBar(castBarSpellID, 2)
 			end
 			prevMercilessFlood = castStart
 			self:StopBar(CL.count:format(self:GetRename(1293569), mercilessFloodCount))
@@ -230,15 +230,15 @@ function mod:PowerOverwhelming(offset)
 	self:Message(1311134, "red", powerOverwhelmingText)
 	local remaining = 3 - offset
 	if remaining > 0.3 then
-		self:CastBar(1311134, remaining, powerOverwhelmingText)
-		activeCastBarText = powerOverwhelmingText
+		self:CastBar(1311134, remaining, 2)
+		activeCastBarSpellID = 1311134
 	end
 	powerOverwhelmingCount = powerOverwhelmingCount + 1
 	self:CDBar(1311134, 30.0 - offset, CL.count:format(self:GetRename(1311134), powerOverwhelmingCount))
 	self:PlaySound(1311134, "warning")
 end
 
-function mod:MercilessFlood()
+function mod:MercilessFlood() -- Raid Damage
 	local now = GetTime()
 	if prevMercilessFlood > 0 and now - prevMercilessFlood < 18 then return end
 	prevMercilessFlood = now
@@ -246,14 +246,14 @@ function mod:MercilessFlood()
 	local mercilessFloodText = CL.count:format(self:GetRename(1293569), mercilessFloodCount)
 	self:StopBar(mercilessFloodText)
 	self:Message(1293569, "orange", mercilessFloodText)
-	self:CastBar(1293569, 2, mercilessFloodText)
-	activeCastBarText = mercilessFloodText
+	self:CastBar(1293569, 2, 2)
+	activeCastBarSpellID = 1293569
 	mercilessFloodCount = mercilessFloodCount + 1
 	self:CDBar(1293569, 22.6, CL.count:format(self:GetRename(1293569), mercilessFloodCount))
 	self:PlaySound(1293569, "alert")
 end
 
-function mod:SummonTears()
+function mod:SummonTears() -- Adds
 	prevSummonTears = GetTime()
 
 	local summonTearsText = CL.count:format(self:GetRename(1293400), summonTearsCount)

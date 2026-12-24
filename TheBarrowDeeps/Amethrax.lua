@@ -22,13 +22,11 @@ local activeCast = {
 	units = {},
 	spellID = nil,
 }
-local activeCastBarText = nil
+local activeCastBarSpellID = nil
 local stageStartTime = 0
 local pullTime = 0
 local geodePulseCount = 1
 local crystalBreakerCount = 1
-local amethystAttunementCount = 1
-local amethystExpulsionCount = 1
 local prevGeodePulse = 0
 local prevCrystalBreaker = 0
 local prevAmethystAttunement = 0
@@ -48,10 +46,10 @@ mod.displayName = L.bossName
 --
 
 mod:SetRenames({
-	[1305867] = {CL.raid_damage}, -- Geode Pulse (Raid Damage)
-	[1304518] = {1304518}, -- Amethyst Attunement
-	[1322304] = {CL.frontal_cone}, -- Crystal Breaker (Frontal Cone)
-	[1305127] = {1305127}, -- Amethyst Expulsion
+	[1305867] = {CL.raid_damage, CL.cast:format(CL.raid_damage), notes = {CL.generalNote, CL.castTimerNote}, original = {1305867, CL.cast:format(mod:SpellName(1305867))}}, -- Geode Pulse (Raid Damage)
+	[1304518] = {CL.stage:format(2), CL.cast:format(CL.stage:format(2)), notes = {CL.generalNote, CL.castTimerNote}, original = {1304518, CL.cast:format(mod:SpellName(1304518))}}, -- Amethyst Attunement (Stage 2)
+	[1322304] = {CL.tank_frontal, CL.cast:format(CL.tank_frontal), notes = {CL.generalNote, CL.castTimerNote}, original = {1322304, CL.cast:format(mod:SpellName(1322304))}}, -- Crystal Breaker (Tank Frontal)
+	[1305127] = {CL.stage:format(1), CL.cast:format(CL.stage:format(1)), notes = {CL.generalNote, CL.castTimerNote}, original = {1305127, CL.cast:format(mod:SpellName(1305127))}}, -- Amethyst Expulsion (Stage 1)
 })
 
 --------------------------------------------------------------------------------
@@ -61,17 +59,17 @@ mod:SetRenames({
 mod:SetAuraData({
 	{1305867, soundOnApplied = "none", tip = CL.debuffDotAfterCastNote:format(mod:SpellName(1305867))}, -- Geode Pulse
 	{1306262, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Unstable Amethyst
-	{1303673, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff, tip = CL.debuffHitByCastNote:format(mod:SpellName(1322304))}, -- Jagged Wounds
+	{1303673, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff, tip = CL.debuffHitByCastNote:format(mod:SpellName(1322304)), isPlayerSource = true}, -- Jagged Wounds (Tank Debuff)
 })
 
 function mod:GetOptions()
 	return {
 		-- Stage 1
-		{1305867, "CASTBAR"}, -- Geode Pulse
-		{1304518, "CASTBAR"}, -- Amethyst Attunement
+		{1305867, "CASTBAR"}, -- Geode Pulse (Raid Damage)
+		{1304518, "CASTBAR"}, -- Amethyst Attunement (Stage 2)
 		-- Stage 2
-		{1322304, "TANK_HEALER", "CASTBAR"}, -- Crystal Breaker
-		{1305127, "CASTBAR"}, -- Amethyst Expulsion
+		{1322304, "CASTBAR"}, -- Crystal Breaker (Tank Frontal)
+		{1305127, "CASTBAR"}, -- Amethyst Expulsion (Stage 1)
 	}, {
 		[1305867] = CL.stage:format(1),
 		[1322304] = CL.stage:format(2),
@@ -86,11 +84,9 @@ function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	geodePulseCount = 1
 	crystalBreakerCount = 1
-	amethystAttunementCount = 1
-	amethystExpulsionCount = 1
 	prevGeodePulse = 0
 	prevCrystalBreaker = 0
 	prevAmethystAttunement = 0
@@ -101,7 +97,7 @@ function mod:OnEncounterStart()
 	self:SetStage(1)
 
 	self:CDBar(1305867, 5.0, CL.count:format(self:GetRename(1305867), geodePulseCount)) -- Geode Pulse
-	self:CDBar(1304518, 30.0, CL.count:format(self:GetRename(1304518), amethystAttunementCount)) -- Amethyst Attunement
+	self:CDBar(1304518, 30.0, self:GetRename(1304518)) -- Amethyst Attunement
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
@@ -136,9 +132,9 @@ local function clearCastEntry(castBarID)
 		if getActiveCastUnit() then return end
 		mod:CancelCallback(TRANSITION_CALLBACK_ID)
 		activeCast = { units = {} }
-		if activeCastBarText then
-			mod:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
+		if activeCastBarSpellID then
+			mod:StopCastBar(activeCastBarSpellID, 2)
+			activeCastBarSpellID = nil
 		end
 	end
 end
@@ -167,7 +163,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
 	activeCast = { start = now, units = { [castBarID] = unit } }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 
 	if self:GetStage() == 1 then
 		if prevGeodePulse > 0 and now - prevGeodePulse < 11.5 and now - stageStartTime >= 25.0 then
@@ -252,7 +248,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 		castCollector = {}
 		castSpellIDs = {}
 		activeCast = { units = {} }
-		activeCastBarText = nil
+		activeCastBarSpellID = nil
 	else
 		clearCastEntry(castBarID)
 	end
@@ -294,7 +290,7 @@ function mod:UNIT_SPELLCAST_INTERRUPTED(_, _, _, _, _, castBarID)
 	clearCastEntry(castBarID)
 end
 
-function mod:GeodePulse(offset)
+function mod:GeodePulse(offset) -- Raid Damage
 	offset = offset or 0
 	local now = GetTime()
 	if prevGeodePulse > 0 and now - prevGeodePulse < 8 then return end
@@ -305,15 +301,15 @@ function mod:GeodePulse(offset)
 	self:Message(1305867, "orange", geodePulseText)
 	local remaining = 1.9 - offset
 	if remaining > 0.3 then
-		self:CastBar(1305867, remaining, geodePulseText)
-		activeCastBarText = geodePulseText
+		self:CastBar(1305867, remaining, 2)
+		activeCastBarSpellID = 1305867
 	end
 	geodePulseCount = geodePulseCount + 1
 	self:CDBar(1305867, {12.0 - offset, nil, 10}, CL.count:format(self:GetRename(1305867), geodePulseCount))
 	self:PlaySound(1305867, "alert")
 end
 
-function mod:AmethystAttunement(offset)
+function mod:AmethystAttunement(offset) -- Stage 2
 	offset = offset or 0
 	local now = GetTime()
 	if prevAmethystAttunement > 0 and now - prevAmethystAttunement < 40 then return end
@@ -323,23 +319,22 @@ function mod:AmethystAttunement(offset)
 
 	self:StopBar(CL.count:format(self:GetRename(1305867), geodePulseCount))
 
-	local amethystAttunementText = CL.count:format(self:GetRename(1304518), amethystAttunementCount)
+	local amethystAttunementText = self:GetRename(1304518)
 	self:StopBar(amethystAttunementText)
 	self:Message(1304518, "cyan", amethystAttunementText)
 	local remaining = 3 - offset
 	if remaining > 0.3 then
-		self:CastBar(1304518, remaining, amethystAttunementText)
-		activeCastBarText = amethystAttunementText
+		self:CastBar(1304518, remaining, 2)
+		activeCastBarSpellID = 1304518
 	end
-	amethystAttunementCount = amethystAttunementCount + 1
 
 	self:CDBar(1322304, {8.8 - offset, nil, 10}, CL.count:format(self:GetRename(1322304), crystalBreakerCount))
 	local amethystExpulsionCooldown = prevAmethystExpulsion > 0 and math.max(26.7 - offset, (prevAmethystExpulsion + 60.2) - now) or math.max(26.7 - offset, (pullTime + 60.2) - now)
-	self:CDBar(1305127, amethystExpulsionCooldown, CL.count:format(self:GetRename(1305127), amethystExpulsionCount))
+	self:CDBar(1305127, amethystExpulsionCooldown, self:GetRename(1305127))
 	self:PlaySound(1304518, "long")
 end
 
-function mod:CrystalBreaker(offset)
+function mod:CrystalBreaker(offset) -- Tank Frontal
 	offset = offset or 0
 	local now = GetTime()
 	if prevCrystalBreaker > 0 and now - prevCrystalBreaker < 6 then return end
@@ -350,15 +345,15 @@ function mod:CrystalBreaker(offset)
 	self:Message(1322304, "purple", crystalBreakerText)
 	local remaining = 1 - offset
 	if remaining > 0.3 then
-		self:CastBar(1322304, remaining, crystalBreakerText)
-		activeCastBarText = crystalBreakerText
+		self:CastBar(1322304, remaining, 2)
+		activeCastBarSpellID = 1322304
 	end
 	crystalBreakerCount = crystalBreakerCount + 1
 	self:CDBar(1322304, {9.2 - offset, nil, 10}, CL.count:format(self:GetRename(1322304), crystalBreakerCount))
 	self:PlaySound(1322304, "warning")
 end
 
-function mod:AmethystExpulsion(offset)
+function mod:AmethystExpulsion(offset) -- Stage 1
 	offset = offset or 0
 	local now = GetTime()
 	if prevAmethystExpulsion > 0 and now - prevAmethystExpulsion < 40 then return end
@@ -368,18 +363,17 @@ function mod:AmethystExpulsion(offset)
 
 	self:StopBar(CL.count:format(self:GetRename(1322304), crystalBreakerCount))
 
-	local amethystExpulsionText = CL.count:format(self:GetRename(1305127), amethystExpulsionCount)
+	local amethystExpulsionText = self:GetRename(1305127)
 	self:StopBar(amethystExpulsionText)
 	self:Message(1305127, "cyan", amethystExpulsionText)
 	local remaining = 3 - offset
 	if remaining > 0.3 then
-		self:CastBar(1305127, remaining, amethystExpulsionText)
-		activeCastBarText = amethystExpulsionText
+		self:CastBar(1305127, remaining, 2)
+		activeCastBarSpellID = 1305127
 	end
-	amethystExpulsionCount = amethystExpulsionCount + 1
 
 	self:CDBar(1305867, {8.6 - offset, nil, 10}, CL.count:format(self:GetRename(1305867), geodePulseCount))
 	local amethystAttunementCooldown = prevAmethystAttunement > 0 and math.max(29.0 - offset, (prevAmethystAttunement + 60.2) - now) or (30.3 - offset)
-	self:CDBar(1304518, amethystAttunementCooldown, CL.count:format(self:GetRename(1304518), amethystAttunementCount))
+	self:CDBar(1304518, amethystAttunementCooldown, self:GetRename(1304518))
 	self:PlaySound(1305127, "long")
 end

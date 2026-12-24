@@ -37,14 +37,14 @@ local lucentBeamTrackers = {
 local lunarRageChannel = {
 	castBarID = nil,
 	unit = nil,
-	castBarText = nil,
+	isCastBarActive = false,
 	start = 0,
 }
 local stage2Cast = {
 	start = nil,
 	units = {},
 	spellID = nil,
-	castBarText = nil,
+	castBarSpellID = nil,
 	savedPrismaticAfflictionTime = nil,
 	prismaticAfflictionNextBarText = nil,
 }
@@ -97,12 +97,16 @@ mod.displayName = L.bossName
 mod:SetRenames({
 	["stages"] = {CL.stage:format(2), original = false, notes = {CL.stage:format(2)}}, -- Stages
 	["adds"] = {CL.small_adds, CL.big_add, original = false, notes = {CL.small_adds, CL.big_add}}, -- Adds
-	[1288490] = {CL.beams}, -- Lucent Beam (Beams)
-	[1306794] = {1306794}, -- Lunar Rage
+	[1288490] = {CL.beams, CL.cast:format(CL.beams), notes = {CL.generalNote, CL.castTimerNote}, original = {1288490, CL.cast:format(mod:SpellName(1288490))}}, -- Lucent Beam (Beams)
+	[1306794] = {
+		CL.percent:format(50, mod:SpellName(1306794)), CL.cast:format(mod:SpellName(1306794)),
+		notes = {CL.messageSpecificHealth:format(50), CL.castTimerNote},
+		original = false,
+	}, -- Lunar Rage
 	[1307882] = {1307882}, -- Debilitate
-	[1293889] = {1293889}, -- Crystallize
-	[1289916] = {CL.tornadoes}, -- Cyclone (Tornadoes)
-	[1286043] = {CL.dispels}, -- Prismatic Affliction (Dispels)
+	[1293889] = {1293889, CL.cast:format(mod:SpellName(1293889)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Crystallize
+	[1289916] = {1289916, CL.cast:format(mod:SpellName(1289916)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Cyclone
+	[1286043] = {CL.dispels, CL.cast:format(CL.dispels), notes = {CL.generalNote, CL.castTimerNote}, original = {1286043, CL.cast:format(mod:SpellName(1286043))}}, -- Prismatic Affliction (Dispels)
 })
 
 --------------------------------------------------------------------------------
@@ -111,12 +115,12 @@ mod:SetRenames({
 
 mod:SetAuraData({
 	{1300821, soundOnApplied = "alarm", soundOnAppliedDose = "alarm", dispel = "magic"}, -- Lucent Beam
-	{1288558, soundOnApplied = "warning", dispel = "curse"}, -- Enfeeble
+	{1288558, soundOnApplied = "warning", dispel = "curse", note = CL.curse, tip = CL.debuffPossibleAfterCastNote:format(mod:SpellName(1286043))}, -- Enfeeble (Curse)
 	{1290040, soundOnApplied = "none", tip = CL.postDebuffNote:format(mod:SpellName(1288558))}, -- Enfeeble (Post-Expiration)
-	{1288559, soundOnApplied = "warning", dispel = "poison"}, -- Bloom
-	{1288560, soundOnApplied = "warning", dispel = "disease", mechanic = "snared"}, -- Wither
+	{1288559, soundOnApplied = "warning", dispel = "poison", note = CL.poison, tip = CL.debuffPossibleAfterCastNote:format(mod:SpellName(1286043))}, -- Bloom (Poison)
+	{1288560, soundOnApplied = "warning", dispel = "disease", mechanic = "snared", note = CL.disease, tip = CL.debuffPossibleAfterCastNote:format(mod:SpellName(1286043))}, -- Wither (Disease)
 	{1289941, soundOnApplied = "alarm", mechanic = "stunned", tip = CL.debuffHitByCastNote:format(mod:SpellName(1289916))}, -- Cyclonic Winds
-	{1288561, soundOnApplied = "warning", note = CL.tank_debuff}, -- Faerie Fire (Elder Minderel)
+	{1288561, soundOnApplied = "warning", note = CL.tank_debuff}, -- Faerie Fire (Tank Debuff), Elder Minderel
 	{1289452, soundOnApplied = "info", dispel = "magic"}, -- Faerie Fire (Druid of the Talon)
 	{1331079, soundOnApplied = "none"}, -- Moonfire
 })
@@ -126,13 +130,13 @@ function mod:GetOptions()
 		"stages",
 		"adds",
 		-- Stage 1
-		{1288490, "CASTBAR"}, -- Lucent Beam
+		{1288490, "CASTBAR"}, -- Lucent Beam (Beams)
 		{1306794, "CASTBAR"}, -- Lunar Rage
 		1307882, -- Debilitate
 		-- Stage 2
 		{1293889, "CASTBAR"}, -- Crystallize
 		{1289916, "CASTBAR"}, -- Cyclone
-		{1286043, "CASTBAR"}, -- Prismatic Affliction
+		{1286043, "CASTBAR"}, -- Prismatic Affliction (Dispels)
 	}, {
 		[1288490] = CL.stage:format(1),
 		[1293889] = CL.stage:format(2),
@@ -331,22 +335,21 @@ end
 local function handleLunarRageChannelStart(castBarID, unit, now, offset)
 	local sinceLunarRage = now - timers.prevLunarRage
 	if sinceLunarRage > 20 then
-		mod:LunarRage(5.0 + offset)
+		mod:LunarRage(5.0 + offset, unit)
 		sinceLunarRage = 5.0
 	end
 	if sinceLunarRage >= 4.0 and sinceLunarRage <= 6.5 and now - timers.prevLunarRageChannel > 3 then
 		timers.prevLunarRageChannel = now
-		local text = CL.count:format(mod:GetRename(1306794), timers.lunarRageCount - 1)
 		lunarRageChannel.castBarID = castBarID
 		lunarRageChannel.unit = unit
-		lunarRageChannel.castBarText = text
+		lunarRageChannel.isCastBarActive = true
 		lunarRageChannel.start = now - offset
-		mod:CastBar(1306794, 15 - offset, text)
+		mod:CastBar(1306794, 15 - offset, 2)
 	end
 end
 
 local function onStage2CastStart(castStart, offset, unit)
-	stage2Cast.castBarText = nil
+	stage2Cast.castBarSpellID = nil
 	stage2Cast.savedPrismaticAfflictionTime = nil
 	stage2Cast.prismaticAfflictionNextBarText = nil
 	if (timers.cycloneCount == 1 and castStart - timers.stage2StartTime < 16.5) or (timers.prevPrismaticAffliction > 0 and not timers.isPrismaticAfflictionCancelled and castStart - timers.prevPrismaticAffliction < 60.0) then
@@ -404,9 +407,9 @@ local function clearCastEntry(castBarID, isInterrupt)
 	if wasStage2Unit then
 		if not isInterrupt and getActiveStage2Unit() then return end
 		local now = GetTime()
-		if stage2Cast.castBarText then
-			mod:StopCastBar(stage2Cast.castBarText)
-			stage2Cast.castBarText = nil
+		if stage2Cast.castBarSpellID then
+			mod:StopCastBar(stage2Cast.castBarSpellID, 2)
+			stage2Cast.castBarSpellID = nil
 		end
 		if stage2Cast.spellID == 1286043 and stage2Cast.savedPrismaticAfflictionTime ~= nil then
 			handlePrismaticAfflictionCancelled(now)
@@ -466,7 +469,7 @@ function mod:OnEncounterStart()
 		activeLucentBeamBarText = lucentBeamText,
 		activeLucentBeamBarEndTime = now + 15.5,
 	}
-	lunarRageChannel = { start = 0 }
+	lunarRageChannel = { isCastBarActive = false, start = 0 }
 	stage2Cast = { units = {} }
 	availableBossUnits = {}
 	polledBoss = {}
@@ -594,7 +597,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		elseif timers.lunarRageCount <= 2 and not lunarRageDoneUnits[unit] and elapsed >= 18 then
 			castSpellIDs[castBarID] = 1306794
 			lunarRageDoneUnits[unit] = true
-			self:LunarRage(0)
+			self:LunarRage(0, unit)
 		elseif timers.lunarRageCount <= 2 and not lunarRageDoneUnits[unit] then
 			self:ScheduleCallback(castBarID, 1.25, function() self:CheckLunarRageCast(castBarID, unit) end)
 		end
@@ -656,7 +659,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 			self:LucentBeam(castDuration, false)
 		elseif castDuration >= 4.0 and castDuration < 6.0 then -- Lunar Rage (5.0s)
 			lunarRageDoneUnits[unit] = true
-			self:LunarRage(castDuration)
+			self:LunarRage(castDuration, unit)
 		end
 	else
 		if powerType == 0 then return end
@@ -691,18 +694,18 @@ function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit, _, _, castBarID)
 end
 
 function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, unit, _, _, interruptedBy, castBarID)
-	if self:GetStage() ~= 1 or not lunarRageChannel.castBarText then return end
+	if self:GetStage() ~= 1 or not lunarRageChannel.isCastBarActive then return end
 	if (castBarID and castBarID == lunarRageChannel.castBarID) or (unit and unit == lunarRageChannel.unit) then
 		local now = GetTime()
 		local isDead = unit and UnitIsDead(unit)
 		if interruptedBy or isDead then
-			self:StopCastBar(lunarRageChannel.castBarText)
-			lunarRageChannel = { start = 0 }
+			self:StopCastBar(1306794, 2)
+			lunarRageChannel = { isCastBarActive = false, start = 0 }
 			if isDead then
 				markDeadHuntress(now)
 			end
 		elseif now - lunarRageChannel.start >= 14.2 then
-			lunarRageChannel = { start = 0 }
+			lunarRageChannel = { isCastBarActive = false, start = 0 }
 		end
 	end
 end
@@ -714,9 +717,9 @@ function mod:PollRaidTargets()
 			if not UnitCanAttack("player", scanUnit) or self:UnitLevel(scanUnit) ~= -1 or UnitPowerType(scanUnit) ~= 0 then
 				availableHuntressUnits[scanUnit] = nil
 			elseif UnitIsDead(scanUnit) then
-				if lunarRageChannel.castBarText and lunarRageChannel.unit == scanUnit then
-					self:StopCastBar(lunarRageChannel.castBarText)
-					lunarRageChannel = { start = 0 }
+				if lunarRageChannel.isCastBarActive and lunarRageChannel.unit == scanUnit then
+					self:StopCastBar(1306794, 2)
+					lunarRageChannel = { isCastBarActive = false, start = 0 }
 				end
 				availableHuntressUnits[scanUnit] = nil
 				markDeadHuntress(now)
@@ -736,7 +739,7 @@ function mod:PollRaidTargets()
 							elseif timers.lunarRageCount <= 2 and not state.hasCastLunarRage and elapsed >= 18 then
 								state.castSpellID = 1306794
 								state.hasCastLunarRage = true
-								self:LunarRage(0.1)
+								self:LunarRage(0.1, scanUnit)
 							end
 						elseif currentCastBarID ~= state.castBarID then
 							state.castBarID = currentCastBarID
@@ -744,7 +747,7 @@ function mod:PollRaidTargets()
 						if not state.castSpellID and now - state.castStart >= 1.25 then
 							state.castSpellID = 1306794
 							state.hasCastLunarRage = true
-							self:LunarRage(now - state.castStart)
+							self:LunarRage(now - state.castStart, scanUnit)
 						end
 					end
 				else
@@ -760,7 +763,7 @@ function mod:PollRaidTargets()
 								self:LucentBeam(castDuration, false)
 							elseif castDuration >= 4.0 and castDuration < 6.0 then
 								state.hasCastLunarRage = true
-								self:LunarRage(castDuration)
+								self:LunarRage(castDuration, scanUnit)
 							end
 						end
 					end
@@ -839,7 +842,7 @@ function mod:PollRaidTargets()
 						polledBoss.castBarID = currentCastBarID
 					end
 					if polledBoss.swapStart and now - polledBoss.castStart >= 2.25 then
-						stage2Cast.castBarText = nil
+						stage2Cast.castBarSpellID = nil
 						stage2Cast.savedPrismaticAfflictionTime = nil
 						stage2Cast.prismaticAfflictionNextBarText = nil
 						if not polledBoss.castSpellID then
@@ -875,15 +878,15 @@ function mod:PollRaidTargets()
 					polledBoss.castSpellID = nil
 					polledBoss.swapStart = nil
 					if castSpellID == 1286043 and castDuration < 1.5 and stage2Cast.savedPrismaticAfflictionTime ~= nil then
-						if stage2Cast.castBarText then
-							self:StopCastBar(stage2Cast.castBarText)
-							stage2Cast.castBarText = nil
+						if stage2Cast.castBarSpellID then
+							self:StopCastBar(stage2Cast.castBarSpellID, 2)
+							stage2Cast.castBarSpellID = nil
 						end
 						handlePrismaticAfflictionCancelled(now)
 					elseif not castSpellID and castDuration < 1.5 and isNearCrystallizeWindow(now) then
 						handlePrismaticAfflictionCancelled(now)
 					else
-						stage2Cast.castBarText = nil
+						stage2Cast.castBarSpellID = nil
 						stage2Cast.savedPrismaticAfflictionTime = nil
 						stage2Cast.prismaticAfflictionNextBarText = nil
 						if not castSpellID and castDuration >= 1.6 and castDuration < 2.4 then
@@ -904,14 +907,14 @@ function mod:PollRaidTargets()
 	end
 end
 
-function mod:SentinelWave()
+function mod:SentinelWave() -- Small Adds
 	self:StopBar(CL.count:format(self:GetRename("adds", 1), timers.sentinelWaveCount))
 	timers.sentinelWaveCount = timers.sentinelWaveCount + 1
 	self:Bar("adds", 20, CL.count:format(self:GetRename("adds", 1), timers.sentinelWaveCount), 1315286)
 	self:ScheduleCallback(SENTINEL_WAVE_CALLBACK_ID, 20, function() self:SentinelWave() end)
 end
 
-function mod:BigAddWave()
+function mod:BigAddWave() -- Big Add
 	local text = CL.count:format(self:GetRename("adds", 2), timers.bigAddWaveCount)
 	self:StopBar(text)
 	self:Message("adds", "yellow", text, 1331089)
@@ -942,7 +945,7 @@ function mod:CheckLunarRageCast(castBarID, unit)
 	castSpellIDs[castBarID] = 1306794
 	lunarRageDoneUnits[unit] = true
 	local now = GetTime()
-	self:LunarRage(now - castStart)
+	self:LunarRage(now - castStart, unit)
 end
 
 function mod:CheckStage2Cast()
@@ -968,7 +971,7 @@ function mod:CheckStage2Cast()
 	end
 end
 
-function mod:LucentBeam(elapsedCast, isFallback)
+function mod:LucentBeam(elapsedCast, isFallback) -- Beams
 	elapsedCast = elapsedCast or 0
 	self:CancelCallback(1288490)
 	local now = GetTime()
@@ -1057,7 +1060,7 @@ function mod:LucentBeam(elapsedCast, isFallback)
 		end
 		self:Message(1288490, "orange", text)
 		if not isFallback and elapsedCast < 0.8 then
-			self:CastBar(1288490, 1.0 - elapsedCast, text)
+			self:CastBar(1288490, 1.0 - elapsedCast, 2)
 		end
 		timers.lucentBeamCount = timers.lucentBeamCount + 1
 		updateLucentBeamBar(now)
@@ -1067,7 +1070,7 @@ function mod:LucentBeam(elapsedCast, isFallback)
 	end
 end
 
-function mod:LunarRage(elapsedCast)
+function mod:LunarRage(elapsedCast, unit)
 	elapsedCast = elapsedCast or 0
 	local now = GetTime()
 	local castStart = now - elapsedCast
@@ -1100,10 +1103,11 @@ function mod:LunarRage(elapsedCast)
 	end
 	updateLucentBeamBar(now)
 
-	local text = CL.count:format(self:GetRename(1306794), timers.lunarRageCount)
-	self:Message(1306794, "red", text)
+	local lunarRageMessageText = self:GetRename(1306794, 1)
+	local npcName = unit and self:UnitName(unit)
+	self:Message(1306794, "red", npcName and CL.other:format(lunarRageMessageText, npcName) or lunarRageMessageText)
 	if elapsedCast < 4.5 then
-		self:CastBar(1306794, 5.0 - elapsedCast, text)
+		self:CastBar(1306794, 5.0 - elapsedCast, 2)
 	end
 	timers.lunarRageCount = timers.lunarRageCount + 1
 	self:PlaySound(1306794, "warning")
@@ -1143,9 +1147,9 @@ function mod:Stage2()
 		lucentBeamTrackers.activeLucentBeamBarText = nil
 		lucentBeamTrackers.activeLucentBeamBarEndTime = 0
 	end
-	if lunarRageChannel.castBarText then
-		self:StopCastBar(lunarRageChannel.castBarText)
-		lunarRageChannel = { start = 0 }
+	if lunarRageChannel.isCastBarActive then
+		self:StopCastBar(1306794, 2)
+		lunarRageChannel = { isCastBarActive = false, start = 0 }
 	end
 	self:StopBar(CL.count:format(self:GetRename(1307882), timers.debilitateCount))
 
@@ -1174,7 +1178,7 @@ function mod:Crystallize()
 	local isBossStunned = timers.prevCyclone == 0 or now - timers.prevCyclone >= 3.68
 	if isBossStunned then
 		timers.activeCrystallizeEndTime = now + 10.0
-		self:CastBar(1293889, 10, text)
+		self:CastBar(1293889, 10, 2)
 		if timers.nextCycloneTargetTime > 0 and timers.nextCycloneTargetTime <= now + 10.2 then
 			local minCycloneTime = now + 10.0
 			if stage2Cast.spellID == 1286043 or polledBoss.castSpellID == 1286043 or (timers.isPrismaticAfflictionCancelled and now - timers.prevPrismaticAfflictionCancelTime < 1.5) then
@@ -1210,8 +1214,8 @@ function mod:Cyclone(elapsedCast, isFallback)
 		timers.cycloneCount = timers.cycloneCount + 1
 	end
 	if not isFallback and elapsedCast < 1.8 then
-		stage2Cast.castBarText = text
-		self:CastBar(1289916, 2.0 - elapsedCast, text)
+		stage2Cast.castBarSpellID = 1289916
+		self:CastBar(1289916, 2.0 - elapsedCast, 2)
 	end
 	local targetTime = timers.prevCyclone + 42.5
 	local minBarDuration = 42.0 - elapsedCast
@@ -1235,7 +1239,7 @@ function mod:Cyclone(elapsedCast, isFallback)
 	end
 end
 
-function mod:PrismaticAffliction(elapsedCast)
+function mod:PrismaticAffliction(elapsedCast) -- Dispels
 	elapsedCast = elapsedCast or 0
 	local now = GetTime()
 	if now - timers.prevPrismaticAffliction < 15 then return end
@@ -1270,9 +1274,9 @@ function mod:PrismaticAffliction(elapsedCast)
 	end
 	if elapsedCast < 1.8 then
 		stage2Cast.savedPrismaticAfflictionTime = savedPrevPrismaticAffliction
-		stage2Cast.castBarText = text
+		stage2Cast.castBarSpellID = 1286043
 		stage2Cast.prismaticAfflictionNextBarText = nextBarText
-		self:CastBar(1286043, 2.0 - elapsedCast, text)
+		self:CastBar(1286043, 2.0 - elapsedCast, 2)
 	end
 	extendCycloneBar(timers.prevPrismaticAffliction + 2.1, now)
 	self:PlaySound(1286043, "alarm")

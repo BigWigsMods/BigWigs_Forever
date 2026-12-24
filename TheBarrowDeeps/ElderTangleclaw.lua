@@ -17,7 +17,7 @@ local activeCast = {
 	start = nil,
 	units = {},
 }
-local activeCastBarText = nil
+local isChainLightningCastBarActive = false
 local chainLightningCount = 1
 local summonTotemCount = 1
 local prevChainLightning = 0
@@ -39,7 +39,7 @@ mod.displayName = L.bossName
 --
 
 mod:SetRenames({
-	[1302131] = {1302131}, -- Chain Lightning
+	[1302131] = {1302131, CL.cast:format(mod:SpellName(1302131)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Chain Lightning
 	[1298801] = {CL.totems}, -- Summon Totem (Totems)
 })
 
@@ -54,7 +54,7 @@ mod:SetAuraData({
 function mod:GetOptions()
 	return {
 		{1302131, "CASTBAR", "ME_ONLY_EMPHASIZE"}, -- Chain Lightning
-		1298801, -- Summon Totem
+		1298801, -- Summon Totem (Totems)
 	}
 end
 
@@ -65,7 +65,7 @@ end
 function mod:OnEncounterStart()
 	castCollector = {}
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	isChainLightningCastBarActive = false
 	chainLightningCount = 1
 	summonTotemCount = 1
 	prevChainLightning = 0
@@ -113,16 +113,16 @@ local function clearCastEntry(castBarID, isSucceeded)
 			castCollector[trackedCastBarID] = nil
 		end
 		activeCast = { units = {} }
-		if activeCastBarText then
+		if isChainLightningCastBarActive then
 			if not isSucceeded then
-				mod:StopCastBar(activeCastBarText)
+				mod:StopCastBar(1302131, 2)
 				mod:StopBar(CL.count:format(mod:GetRename(1302131), chainLightningCount))
 				if chainLightningCount > 1 then
 					chainLightningCount = chainLightningCount - 1
 				end
 				prevChainLightning = savedChainLightningTime
 			end
-			activeCastBarText = nil
+			isChainLightningCastBarActive = false
 		end
 	end
 end
@@ -149,7 +149,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		castCollector[trackedCastBarID] = nil
 	end
 	activeCast = { start = now, units = { [castBarID] = unit } }
-	activeCastBarText = nil
+	isChainLightningCastBarActive = false
 	castCollector[castBarID] = now
 
 	if prevChainLightning == 0 or now - prevChainLightning > 8 then
@@ -199,15 +199,15 @@ function mod:ChainLightning(offset, unit)
 	self:SecretTargetMessage(1302131, "orange", unit, chainLightningText)
 	local remaining = 3 - offset
 	if remaining > 0.3 then
-		self:CastBar(1302131, remaining, chainLightningText)
-		activeCastBarText = chainLightningText
+		self:CastBar(1302131, remaining, 2)
+		isChainLightningCastBarActive = true
 	end
 	chainLightningCount = chainLightningCount + 1
 	self:CDBar(1302131, 12.1 - offset, CL.count:format(self:GetRename(1302131), chainLightningCount))
 	self:PlaySound(1302131, "alert")
 end
 
-function mod:SummonTotem()
+function mod:SummonTotem() -- Totems
 	prevSummonTotem = GetTime()
 
 	local summonTotemText = CL.count:format(self:GetRename(1298801), summonTotemCount)

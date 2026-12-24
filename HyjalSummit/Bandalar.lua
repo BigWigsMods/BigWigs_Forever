@@ -21,9 +21,9 @@ local activeCast = {
 	units = {},
 	spellID = nil,
 }
-local activeCastBarText = nil
+local activeCastBarSpellID = nil
 local activeChannelCastBarIDs = {}
-local activeForceOfNatureCastBarText = nil
+local isForceOfNatureCastBarActive = false
 local availableBossUnits = {}
 local polledBoss = {
 	unit = nil,
@@ -63,9 +63,9 @@ mod.displayName = L.bossName
 
 mod:SetRenames({
 	[1250494] = {CL.frontal_cone}, -- Wild Slash (Frontal Cone)
-	[1250316] = {1250316}, -- Force of Nature
-	[1250381] = {1250381}, -- Entangling Roots
-	[1250387] = {CL.bombs}, -- Heaven's Wrath (Bombs)
+	[1250316] = {CL.adds, CL.cast:format(CL.adds), notes = {CL.generalNote, CL.castTimerNote}, original = {1250316, CL.cast:format(mod:SpellName(1250316))}}, -- Force of Nature (Adds)
+	[1250381] = {1250381, CL.cast:format(mod:SpellName(1250381)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Entangling Roots
+	[1250387] = {CL.bombs, CL.cast:format(CL.bombs), notes = {CL.generalNote, CL.castTimerNote}, original = {1250387, CL.cast:format(mod:SpellName(1250387))}}, -- Heaven's Wrath (Bombs)
 })
 
 --------------------------------------------------------------------------------
@@ -73,16 +73,16 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1250387, soundOnApplied = "warning"}, -- Heaven's Wrath
-	{1250381, soundOnApplied = "alarm", dispel = "magic", mechanic = "rooted"}, -- Entangling Roots
+	{1250387, soundOnApplied = "warning", note = CL.bomb, tip = CL.debuffPossibleAfterCastNote:format(mod:SpellName(1250387))}, -- Heaven's Wrath (Bomb)
+	{1250381, soundOnApplied = "alarm", dispel = "magic", mechanic = "rooted", tip = CL.debuffPossibleAfterCastNote:format(mod:SpellName(1250381))}, -- Entangling Roots
 })
 
 function mod:GetOptions()
 	return {
-		1250494, -- Wild Slash
-		{1250316, "CASTBAR"}, -- Force of Nature
+		1250494, -- Wild Slash (Frontal Cone)
+		{1250316, "CASTBAR"}, -- Force of Nature (Adds)
 		{1250381, "CASTBAR"}, -- Entangling Roots
-		{1250387, "CASTBAR"}, -- Heaven's Wrath
+		{1250387, "CASTBAR"}, -- Heaven's Wrath (Bombs)
 	}
 end
 
@@ -114,9 +114,9 @@ function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	activeChannelCastBarIDs = {}
-	activeForceOfNatureCastBarText = nil
+	isForceOfNatureCastBarActive = false
 	availableBossUnits = {}
 	polledBoss = {}
 	encounterStartTime = GetTime()
@@ -180,9 +180,9 @@ local function clearCastEntry(castBarID)
 		if getActiveCastUnit() then
 			return
 		end
-		if activeCastBarText then
-			mod:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
+		if activeCastBarSpellID then
+			mod:StopCastBar(activeCastBarSpellID, 2)
+			activeCastBarSpellID = nil
 		end
 		castCollector = {}
 		castSpellIDs = {}
@@ -295,8 +295,8 @@ function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, unit, _, _, _, castBarID)
 		activeChannelCastBarIDs = {}
 		polledBoss.channelStart = nil
 		self:ForceOfNature(10, true)
-	elseif wasTrackedChannel and activeForceOfNatureCastBarText and now - prevForceOfNature >= 8 then
-		activeForceOfNatureCastBarText = nil
+	elseif wasTrackedChannel and isForceOfNatureCastBarActive and now - prevForceOfNature >= 8 then
+		isForceOfNatureCastBarActive = false
 		activeChannelCastBarIDs = {}
 		polledBoss.channelStart = nil
 	end
@@ -350,7 +350,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		start = now,
 		units = { [castBarID] = unit },
 	}
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
 
@@ -365,7 +365,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castStart then return end
 	local castSpellID = castSpellIDs[castBarID]
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	castCollector = {}
 	castSpellIDs = {}
 	if castSpellID then return end
@@ -449,7 +449,7 @@ function mod:PollRaidTargets()
 							end
 							polledBoss.castStart = polledBoss.swapStart
 							polledBoss.swapStart = nil
-							activeCastBarText = nil
+							activeCastBarSpellID = nil
 							polledBoss.castSpellID = onBossCastStart(now, now - polledBoss.castStart, polledBoss.unit, false)
 						end
 					end
@@ -464,7 +464,7 @@ function mod:PollRaidTargets()
 					polledBoss.castBarID = nil
 					polledBoss.castSpellID = nil
 					polledBoss.swapStart = nil
-					activeCastBarText = nil
+					activeCastBarSpellID = nil
 					if not castSpellID then
 						onBossCastEnd(now, castDuration, elapsedFromStart)
 					end
@@ -483,8 +483,8 @@ function mod:PollRaidTargets()
 				polledBoss.channelStart = nil
 				if isPrevForceOfNatureFallback and now - prevForceOfNature < 20 then
 					self:ForceOfNature(10.1, true)
-				elseif activeForceOfNatureCastBarText and now - prevForceOfNature >= 8 then
-					activeForceOfNatureCastBarText = nil
+				elseif isForceOfNatureCastBarActive and now - prevForceOfNature >= 8 then
+					isForceOfNatureCastBarActive = false
 				end
 			end
 		end
@@ -495,7 +495,7 @@ function mod:PollRaidTargets()
 	end
 end
 
-function mod:WildSlash(offset)
+function mod:WildSlash(offset) -- Frontal Cone
 	offset = offset or 0
 	local now = GetTime()
 	prevWildSlash = now - offset
@@ -508,24 +508,24 @@ function mod:WildSlash(offset)
 	self:PlaySound(1250494, "info")
 end
 
-function mod:ForceOfNature(offset, isSilent, isFallback)
+function mod:ForceOfNature(offset, isSilent, isFallback) -- Adds
 	offset = offset or 0
 	local now = GetTime()
 	prevForceOfNature = now - offset
 	isPrevForceOfNatureFallback = isFallback and true or false
 
 	if isSilent then
-		if activeForceOfNatureCastBarText then
-			self:StopCastBar(activeForceOfNatureCastBarText)
-			activeForceOfNatureCastBarText = nil
+		if isForceOfNatureCastBarActive then
+			self:StopCastBar(1250316, 2)
+			isForceOfNatureCastBarActive = false
 		end
 	else
 		local text = CL.count:format(self:GetRename(1250316), forceOfNatureCount)
 		self:StopBar(text)
 		self:Message(1250316, "yellow", text)
 		if offset < 9 then
-			self:CastBar(1250316, 10 - offset, text)
-			activeForceOfNatureCastBarText = text
+			self:CastBar(1250316, 10 - offset, 2)
+			isForceOfNatureCastBarActive = true
 		end
 		forceOfNatureCount = forceOfNatureCount + 1
 		self:PlaySound(1250316, "long")
@@ -548,8 +548,8 @@ function mod:EntanglingRoots(offset, isSilent, isFallback)
 		self:StopBar(text)
 		self:Message(1250381, "orange", text)
 		if not isFallback and offset < 2.5 then
-			self:CastBar(1250381, 3 - offset, text)
-			activeCastBarText = text
+			self:CastBar(1250381, 3 - offset, 2)
+			activeCastBarSpellID = 1250381
 		end
 		entanglingRootsCount = entanglingRootsCount + 1
 		self:PlaySound(1250381, "alert")
@@ -569,7 +569,7 @@ function mod:EntanglingRoots(offset, isSilent, isFallback)
 	extendWildSlashBar(5.6 - offset, now)
 end
 
-function mod:HeavensWrath(offset, isSilent, isFallback)
+function mod:HeavensWrath(offset, isSilent, isFallback) -- Bombs
 	offset = offset or 0
 	local now = GetTime()
 	prevHeavensWrath = now - offset
@@ -580,8 +580,8 @@ function mod:HeavensWrath(offset, isSilent, isFallback)
 		self:StopBar(text)
 		self:Message(1250387, "red", text)
 		if not isFallback and offset < 1.5 then
-			self:CastBar(1250387, 2 - offset, text)
-			activeCastBarText = text
+			self:CastBar(1250387, 2 - offset, 2)
+			activeCastBarSpellID = 1250387
 		end
 		heavensWrathCount = heavensWrathCount + 1
 		self:PlaySound(1250387, "alarm")

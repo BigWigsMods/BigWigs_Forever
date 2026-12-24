@@ -23,7 +23,7 @@ local activeCast = {
 	units = {},
 	spellID = nil,
 }
-local activeCastBarText = nil
+local activeCastBarSpellID = nil
 local activeChannel = {
 	start = nil,
 	units = {},
@@ -76,17 +76,22 @@ mod.displayName = L.bossName
 --
 
 mod:SetRenames({
-	[1295903] = {CL.soak}, -- Infernal Slash (Soak)
+	[1295903] = {CL.soak, CL.cast:format(CL.soak), notes = {CL.generalNote, CL.castTimerNote}, original = {1295903, CL.cast:format(mod:SpellName(1295903))}}, -- Infernal Slash (Soak)
 	[1296016] = {CL.marks}, -- Marks of the Legion (Marks)
-	[1295719] = {CL.raid_damage}, -- Rain of Chaos (Raid Damage)
+	[1295719] = {CL.raid_damage, CL.cast:format(CL.raid_damage), notes = {CL.generalNote, CL.castTimerNote}, original = {1295719, CL.cast:format(mod:SpellName(1295719))}}, -- Rain of Chaos (Raid Damage)
 	[1295984] = {
 		CL.percent:format(80, L.fel_imps), CL.percent:format(60, L.enraged_felguard), CL.percent:format(40, L.felhunters),
-		notes = {CL.messageSpecificHealth:format(80), CL.messageSpecificHealth:format(60), CL.messageSpecificHealth:format(40)},
+		CL.cast:format(mod:SpellName(1295984)),
+		notes = {CL.messageSpecificHealth:format(80), CL.messageSpecificHealth:format(60), CL.messageSpecificHealth:format(40), CL.castTimerNote},
 		original = false,
 	}, -- Nether Tear
 	[1296425] = {CL.explosion}, -- Phase Explosion (Explosion)
-	[1295981] = {1295981}, -- Might of the Legion
-	[1295983] = {1295983}, -- Cave In
+	[1295981] = {CL.percent:format(20, mod:SpellName(1295981)), notes = {CL.messageSpecificHealth:format(20)}, original = false}, -- Might of the Legion
+	[1295983] = {
+		CL.percent:format(15, mod:SpellName(1295983)), CL.cast:format(mod:SpellName(1295983)),
+		notes = {CL.messageSpecificHealth:format(15), CL.castTimerNote},
+		original = false,
+	}, -- Cave In
 	[1308537] = {L.run_away_from_boss}, -- Fiery Remains (Run away from boss)
 })
 
@@ -96,8 +101,8 @@ mod:SetRenames({
 
 mod:SetAuraData({
 	{1295687, soundOnApplied = "none", soundOnAppliedDose = "none", tip = CL.debuffHitByCastNote:format(mod:SpellName(1295903))}, -- Infernal Slash
-	{1295704, soundOnApplied = "warning", dispel = "curse", note = CL.bomb}, -- Mark of Doom
-	{1295767, soundOnApplied = "warning", dispel = "magic", note = CL.pools}, -- Mark of Chaos
+	{1295704, soundOnApplied = "warning", dispel = "curse", note = CL.bomb}, -- Mark of Doom (Bomb)
+	{1295767, soundOnApplied = "warning", dispel = "magic", note = CL.pools}, -- Mark of Chaos (Pools)
 	{1295809, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Mark of Chaos
 	{1295722, soundOnApplied = "none", tip = CL.debuffGroupAfterCastNote:format(mod:SpellName(1295719))}, -- Rain of Chaos
 	{1295983, soundOnApplied = "warning", mechanic = "stunned"}, -- Cave In
@@ -106,14 +111,14 @@ mod:SetAuraData({
 function mod:GetOptions()
 	return {
 		"berserk",
-		{1295903, "CASTBAR"}, -- Infernal Slash
-		1296016, -- Marks of the Legion
-		{1295719, "CASTBAR"}, -- Rain of Chaos
+		{1295903, "CASTBAR"}, -- Infernal Slash (Soak)
+		1296016, -- Marks of the Legion (Marks)
+		{1295719, "CASTBAR"}, -- Rain of Chaos (Raid Damage)
 		{1295984, "CASTBAR"}, -- Nether Tear
-		1296425, -- Phase Explosion
+		1296425, -- Phase Explosion (Explosion)
 		1295981, -- Might of the Legion
 		{1295983, "CASTBAR"}, -- Cave In
-		{1308537, "EMPHASIZE"}, -- Fiery Remains
+		{1308537, "EMPHASIZE"}, -- Fiery Remains (Run away from boss)
 	}
 end
 
@@ -149,7 +154,7 @@ function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	activeChannel = { units = {} }
 	availableBossUnits = {}
 	polledBoss = {}
@@ -245,9 +250,9 @@ local function clearCastEntry(castBarID)
 			return
 		end
 		mod:CancelCallback(UNTARGETED_CAST_CHECK_CALLBACK_ID)
-		if activeCastBarText then
-			mod:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
+		if activeCastBarSpellID then
+			mod:StopCastBar(activeCastBarSpellID, activeCastBarSpellID == 1295984 and 4 or 2)
+			activeCastBarSpellID = nil
 		end
 		if castSpellID == 1295903 then
 			prevInfernalSlash = 0
@@ -439,7 +444,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		start = now,
 		units = { [castBarID] = unit },
 	}
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
 
@@ -455,9 +460,9 @@ end
 function mod:CheckUntargetedCast()
 	if not activeCast.start or activeCast.spellID then return end
 	if not getActiveCastUnit() then
-		if activeCastBarText then
-			self:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
+		if activeCastBarSpellID then
+			self:StopCastBar(activeCastBarSpellID, activeCastBarSpellID == 1295984 and 4 or 2)
+			activeCastBarSpellID = nil
 		end
 		castCollector = {}
 		castSpellIDs = {}
@@ -483,7 +488,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	local castSpellID = castSpellIDs[castBarID] or activeCast.spellID
 	self:CancelCallback(UNTARGETED_CAST_CHECK_CALLBACK_ID)
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	castCollector = {}
 	castSpellIDs = {}
 
@@ -522,7 +527,7 @@ function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit, _, _, castBarID)
 		end
 		self:CancelCallback(UNTARGETED_CAST_CHECK_CALLBACK_ID)
 		activeCast = { units = {} }
-		activeCastBarText = nil
+		activeCastBarSpellID = nil
 		castCollector = {}
 		castSpellIDs = {}
 		polledBoss.castStart = nil
@@ -643,7 +648,7 @@ function mod:PollRaidTargets()
 					polledBoss.castStart = nil
 					polledBoss.castBarID = nil
 					polledBoss.castSpellID = nil
-					activeCastBarText = nil
+					activeCastBarSpellID = nil
 					if not castSpellID then
 						if castDuration >= 2.2 then
 							if netherTearCount <= 3 then
@@ -665,7 +670,7 @@ function mod:PollRaidTargets()
 	end
 end
 
-function mod:InfernalSlash(offset, unit)
+function mod:InfernalSlash(offset, unit) -- Soak
 	offset = offset or 0
 	local now = GetTime()
 	local castStart = now - offset
@@ -676,8 +681,8 @@ function mod:InfernalSlash(offset, unit)
 	self:StopBar(infernalSlashText)
 	self:SecretTargetMessage(1295903, "purple", unit, infernalSlashText)
 	if offset < 1.2 then
-		self:CastBar(1295903, 1.5 - offset, infernalSlashText)
-		activeCastBarText = infernalSlashText
+		self:CastBar(1295903, 1.5 - offset, 2)
+		activeCastBarSpellID = 1295903
 	end
 	infernalSlashCount = infernalSlashCount + 1
 	local nextInfernalSlashCooldown = 16.9 - offset
@@ -688,7 +693,7 @@ function mod:InfernalSlash(offset, unit)
 	extendMarksOfTheLegionBar(castStart, castStart + 2.4, now)
 end
 
-function mod:RainOfChaos(offset)
+function mod:RainOfChaos(offset) -- Raid Damage
 	offset = offset or 0
 	local now = GetTime()
 	local castStart = now - offset
@@ -700,7 +705,7 @@ function mod:RainOfChaos(offset)
 	self:Message(1295719, "orange", rainOfChaosText)
 	local activeDuration = 6.5 - offset
 	if activeDuration > 0.3 then
-		self:CastBar(1295719, activeDuration, rainOfChaosText)
+		self:CastBar(1295719, activeDuration, 2)
 	end
 	rainOfChaosCount = rainOfChaosCount + 1
 	local nextRainOfChaosCooldown = 30.7 - offset
@@ -719,11 +724,10 @@ function mod:NetherTear(offset)
 	if prevNetherTear > 0 and castStart - prevNetherTear < 15 then return end
 	prevNetherTear = castStart
 
-	local netherTearText = self:GetRename(1295984, netherTearCount)
-	self:Message(1295984, "cyan", netherTearText)
+	self:Message(1295984, "cyan", self:GetRename(1295984, netherTearCount))
 	if offset < 2.5 then
-		self:CastBar(1295984, 3 - offset, netherTearText)
-		activeCastBarText = netherTearText
+		self:CastBar(1295984, 3 - offset, 4)
+		activeCastBarSpellID = 1295984
 	end
 	netherTearCount = netherTearCount + 1
 	if netherTearCount == 4 and not hasTriggeredMightOfTheLegion then
@@ -741,7 +745,7 @@ function mod:MightOfTheLegion()
 	hasTriggeredMightOfTheLegion = true
 	self:UnregisterEvent("NAME_PLATE_UNIT_ADDED")
 
-	self:Message(1295981, "cyan", CL.percent:format(20, self:GetRename(1295981)))
+	self:Message(1295981, "cyan", self:GetRename(1295981))
 	self:PlaySound(1295981, "long")
 end
 
@@ -753,11 +757,10 @@ function mod:CaveIn(offset)
 	prevCaveIn = castStart
 	self:UnregisterEvent("NAME_PLATE_UNIT_ADDED")
 
-	local caveInText = self:GetRename(1295983)
-	self:Message(1295983, "red", CL.percent:format(15, caveInText))
+	self:Message(1295983, "red", self:GetRename(1295983, 1))
 	if offset < 3.5 then
-		self:CastBar(1295983, 4 - offset, caveInText)
-		activeCastBarText = caveInText
+		self:CastBar(1295983, 4 - offset, 2)
+		activeCastBarSpellID = 1295983
 	end
 	self:PlaySound(1295983, "alarm")
 
@@ -766,7 +769,7 @@ function mod:CaveIn(offset)
 	extendMarksOfTheLegionBar(castStart, castStart + 4.85, now)
 end
 
-function mod:MarksOfTheLegionTimer()
+function mod:MarksOfTheLegionTimer() -- Marks
 	prevMarksOfTheLegionTime = nextMarksOfTheLegionTime
 	isLastMarksConfirmedByYell = false
 	marksOfTheLegionCount = marksOfTheLegionCount + 1
@@ -778,7 +781,7 @@ function mod:MarksOfTheLegionTimer()
 	end
 end
 
-function mod:MarksOfTheLegionYell(now)
+function mod:MarksOfTheLegionYell(now) -- Marks
 	local castTime = now - 0.12
 	isLastMarksConfirmedByYell = true
 	if prevMarksOfTheLegionTime > 0 and castTime - prevMarksOfTheLegionTime < 15 then

@@ -23,7 +23,7 @@ local activeCast = {
 	units = {},
 	spellID = nil,
 }
-local activeCastBarText = nil
+local isHowlingWindCastBarActive = false
 local multiShotCount = 1
 local multiShotCountInStage = 0
 local freezingArrowCount = 1
@@ -61,10 +61,10 @@ mod.displayName = L.bossName
 mod:SetRenames({
 	["stages"] = {mod:SpellName(1294270), mod:SpellName(1294274), original = false, notes = {mod:SpellName(1294270), mod:SpellName(1294274)}}, -- Fiery Armaments / Frosted Armaments
 	[1287976] = {CL.bleeds}, -- Serrated Barb (Bleeds)
-	[1288972] = {1288972}, -- Enrage
-	[1288961] = {CL.frontal_cone}, -- Multi-Shot (Frontal Cone)
+	[1288972] = {CL.percent:format(15, mod:SpellName(1288972)), notes = {CL.messageSpecificHealth:format(15)}, original = false}, -- Enrage
+	[1288961] = {CL.frontal_cone, CL.cast:format(CL.frontal_cone), notes = {CL.generalNote, CL.castTimerNote}, original = {1288961, CL.cast:format(mod:SpellName(1288961))}}, -- Multi-Shot (Frontal Cone)
 	[1288850] = {CL.traps}, -- Freezing Arrow (Traps)
-	[1285990] = {CL.winds}, -- Howling Wind (Winds)
+	[1285990] = {CL.winds, CL.cast:format(CL.winds), notes = {CL.generalNote, CL.castTimerNote}, original = {1285990, CL.cast:format(mod:SpellName(1285990))}}, -- Howling Wind (Winds)
 	[1288908] = {CL.tank_debuff}, -- Pierce Armor (Tank Debuff)
 })
 
@@ -76,8 +76,8 @@ mod:SetAuraData({
 	{1294353, soundOnApplied = "alarm", mechanic = "stunned"}, -- Freezing Trap (Stun)
 	{1294444, soundOnApplied = "underyou", mechanic = "snared", tip = CL.debuffUnderYouNote}, -- Freezing Trap (Ice Patch)
 	{1287976, soundOnApplied = "info", dispel = "bleed"}, -- Serrated Barb
-	{1288908, soundOnApplied = "warning", note = CL.tank_debuff}, -- Pierce Armor
-	{1294273, soundOnApplied = "warning", soundOnAppliedDose = "warning", mechanic = "snared", note = CL.tank_debuff}, -- Chilling Blade
+	{1288908, soundOnApplied = "warning", note = CL.tank_debuff}, -- Pierce Armor (Tank Debuff)
+	{1294273, soundOnApplied = "warning", soundOnAppliedDose = "warning", mechanic = "snared", note = CL.tank_debuff}, -- Chilling Blade (Tank Debuff)
 	{1289375, soundOnApplied = "none", mechanic = "snared"}, -- Biting Chill
 })
 
@@ -85,14 +85,14 @@ function mod:GetOptions()
 	return {
 		"stages",
 		"berserk",
-		1287976, -- Serrated Barb
+		1287976, -- Serrated Barb (Bleeds)
 		1288972, -- Enrage
 		-- Stage 1: Fiery Armaments
-		{1288961, "CASTBAR"}, -- Multi-Shot
+		{1288961, "CASTBAR"}, -- Multi-Shot (Frontal Cone)
 		-- Stage 2: Frosted Armaments
-		1288850, -- Freezing Arrow
-		{1285990, "CASTBAR"}, -- Howling Wind
-		{1288908, "TANK_HEALER"}, -- Pierce Armor
+		1288850, -- Freezing Arrow (Traps)
+		{1285990, "CASTBAR"}, -- Howling Wind (Winds)
+		{1288908, "TANK_HEALER"}, -- Pierce Armor (Tank Debuff)
 	}, {
 		[1288961] = mod:SpellName(1294270), -- Fiery Armaments
 		[1288850] = mod:SpellName(1294274), -- Frosted Armaments
@@ -111,7 +111,7 @@ function mod:OnEncounterStart()
 		units = {},
 		spellID = nil,
 	}
-	activeCastBarText = nil
+	isHowlingWindCastBarActive = false
 	multiShotCount = 1
 	multiShotCountInStage = 0
 	freezingArrowCount = 1
@@ -185,9 +185,9 @@ local function clearCastEntry(castBarID)
 			units = {},
 			spellID = nil,
 		}
-		if activeCastBarText then
-			mod:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
+		if isHowlingWindCastBarActive then
+			mod:StopCastBar(1285990, 2)
+			isHowlingWindCastBarActive = false
 		end
 	end
 end
@@ -237,7 +237,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		units = { [castBarID] = unit },
 		spellID = nil,
 	}
-	activeCastBarText = nil
+	isHowlingWindCastBarActive = false
 
 	local stage = self:GetStage()
 	local stageElapsedSeconds = now - stageStartTime
@@ -289,7 +289,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 			units = {},
 			spellID = nil,
 		}
-		activeCastBarText = nil
+		isHowlingWindCastBarActive = false
 	else
 		castCollector[castBarID] = nil
 		castSpellIDs[castBarID] = nil
@@ -346,7 +346,7 @@ function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit)
 	end
 	if now - prevMultiShotChannel > 6 then
 		prevMultiShotChannel = now
-		self:CastBar(1288961, 4.0, CL.count:format(self:GetRename(1288961), multiShotCount - 1))
+		self:CastBar(1288961, 4.0, 2)
 	end
 end
 
@@ -360,7 +360,7 @@ function mod:CheckHowlingWindCast()
 			units = {},
 			spellID = nil,
 		}
-		activeCastBarText = nil
+		isHowlingWindCastBarActive = false
 		return
 	end
 	activeCast.spellID = 1285990
@@ -371,7 +371,7 @@ function mod:CheckHowlingWindCast()
 	self:HowlingWind(elapsed, false)
 end
 
-function mod:SerratedBarb(offset)
+function mod:SerratedBarb(offset) -- Bleeds
 	offset = offset or 0
 	local now = GetTime()
 	if now - prevSerratedBarb < 10 then return end
@@ -391,7 +391,7 @@ function mod:SerratedBarb(offset)
 	self:PlaySound(1287976, "alert")
 end
 
-function mod:MultiShot(offset, isFallback)
+function mod:MultiShot(offset, isFallback) -- Frontal Cone
 	offset = offset or 0
 	self:CancelCallback(1288961)
 	local now = GetTime()
@@ -428,9 +428,9 @@ function mod:FieryArmaments(isFromLateCast)
 	self:CancelCallback(1288908)
 	self:CancelCallback(HOWLING_WIND_CHECK_CALLBACK_ID)
 
-	if activeCastBarText then
-		self:StopCastBar(activeCastBarText)
-		activeCastBarText = nil
+	if isHowlingWindCastBarActive then
+		self:StopCastBar(1285990, 2)
+		isHowlingWindCastBarActive = false
 	end
 	nextFreezingArrowTime = 0
 
@@ -512,7 +512,7 @@ function mod:FrostedArmaments(isFromLateCast)
 	end
 end
 
-function mod:FreezingArrow(offset)
+function mod:FreezingArrow(offset) -- Traps
 	offset = offset or 0
 	local now = GetTime()
 	if now - prevFreezingArrow < 10 then return end
@@ -536,7 +536,7 @@ function mod:FreezingArrow(offset)
 	end
 end
 
-function mod:HowlingWind(offset, isFallback)
+function mod:HowlingWind(offset, isFallback) -- Winds
 	offset = offset or 0
 	self:CancelCallback(1285990)
 	local now = GetTime()
@@ -545,9 +545,8 @@ function mod:HowlingWind(offset, isFallback)
 			prevHowlingWind = now - offset
 			prevHowlingWindWasFallback = false
 			if offset < 2.8 then
-				local howlingWindText = CL.count:format(self:GetRename(1285990), howlingWindCount - 1)
-				self:CastBar(1285990, 3.0 - offset, howlingWindText)
-				activeCastBarText = howlingWindText
+				self:CastBar(1285990, 3.0 - offset, 2)
+				isHowlingWindCastBarActive = true
 			end
 			if howlingWindCountInStage == 1 then
 				self:CDBar(1285990, 28.0 - offset, CL.count:format(self:GetRename(1285990), howlingWindCount))
@@ -569,8 +568,8 @@ function mod:HowlingWind(offset, isFallback)
 	self:StopBar(howlingWindText)
 	self:Message(1285990, "orange", howlingWindText)
 	if not isFallback and offset < 2.8 then
-		self:CastBar(1285990, 3.0 - offset, howlingWindText)
-		activeCastBarText = howlingWindText
+		self:CastBar(1285990, 3.0 - offset, 2)
+		isHowlingWindCastBarActive = true
 	end
 	self:PlaySound(1285990, "warning")
 
@@ -588,7 +587,7 @@ function mod:HowlingWind(offset, isFallback)
 	end
 end
 
-function mod:PierceArmor()
+function mod:PierceArmor() -- Tank Debuff
 	self:CancelCallback(1288908)
 	local pierceArmorText = CL.count:format(self:GetRename(1288908), pierceArmorCount)
 	self:StopBar(pierceArmorText)

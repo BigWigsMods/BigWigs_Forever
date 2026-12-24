@@ -21,7 +21,7 @@ local activeCast = {
 	units = {},
 	spellID = nil,
 }
-local activeCastBarText = nil
+local isArcaneOrbCastBarActive = false
 local availableBossUnits = {}
 local polledBoss = {
 	unit = nil,
@@ -59,9 +59,9 @@ mod.displayName = L.bossName
 --
 
 mod:SetRenames({
-	[1295752] = {CL.orb}, -- Arcane Orb (Orb)
+	[1295752] = {CL.orb, CL.cast:format(CL.orb), notes = {CL.generalNote, CL.castTimerNote}, original = {1295752, CL.cast:format(mod:SpellName(1295752))}}, -- Arcane Orb (Orb)
 	[1296873] = {1296873}, -- Runic Tempest
-	[1297898] = {1297898}, -- Inexorable Advance
+	[1297898] = {CL.teleport}, -- Inexorable Advance (Teleport)
 })
 
 --------------------------------------------------------------------------------
@@ -76,9 +76,9 @@ mod:SetAuraData({
 
 function mod:GetOptions()
 	return {
-		{1295752, "CASTBAR", "ME_ONLY_EMPHASIZE"}, -- Arcane Orb
+		{1295752, "CASTBAR", "ME_ONLY_EMPHASIZE"}, -- Arcane Orb (Orb)
 		1296873, -- Runic Tempest
-		1297898, -- Inexorable Advance (using 1297898 for icon instead of 1296945)
+		1297898, -- Inexorable Advance (Teleport), using 1297898 for icon instead of 1296945
 	}
 end
 
@@ -110,7 +110,7 @@ function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	isArcaneOrbCastBarActive = false
 	availableBossUnits = {}
 	polledBoss = {}
 	encounterStartTime = GetTime()
@@ -171,9 +171,9 @@ local function clearCastEntry(castBarID)
 		if getActiveCastUnit() then
 			return
 		end
-		if activeCastBarText then
-			mod:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
+		if isArcaneOrbCastBarActive then
+			mod:StopCastBar(1295752, 2)
+			isArcaneOrbCastBarActive = false
 		end
 		castCollector = {}
 		castSpellIDs = {}
@@ -249,7 +249,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		start = now,
 		units = { [castBarID] = unit },
 	}
-	activeCastBarText = nil
+	isArcaneOrbCastBarActive = false
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
 
@@ -264,7 +264,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castStart then return end
 	local castSpellID = castSpellIDs[castBarID]
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	isArcaneOrbCastBarActive = false
 	castCollector = {}
 	castSpellIDs = {}
 	if castSpellID then return end
@@ -396,7 +396,7 @@ function mod:PollRaidTargets()
 					polledBoss.castStart = nil
 					polledBoss.castBarID = nil
 					polledBoss.castSpellID = nil
-					activeCastBarText = nil
+					isArcaneOrbCastBarActive = false
 					if not castSpellID and castDuration >= 2.8 and castDuration < 4.2 and UnitSpellTargetName(polledBoss.unit) ~= nil then
 						self:ArcaneOrb(elapsedFromStart, polledBoss.unit)
 					end
@@ -410,7 +410,7 @@ function mod:PollRaidTargets()
 	end
 end
 
-function mod:ArcaneOrb(offset, unit)
+function mod:ArcaneOrb(offset, unit) -- Orb
 	offset = offset or 0
 	local now = GetTime()
 	local castStart = now - offset
@@ -422,8 +422,8 @@ function mod:ArcaneOrb(offset, unit)
 	self:StopBar(arcaneOrbText)
 	self:SecretTargetMessage(1295752, "red", unit, arcaneOrbText)
 	if offset < 3.0 then
-		self:CastBar(1295752, 3.5 - offset, arcaneOrbText)
-		activeCastBarText = arcaneOrbText
+		self:CastBar(1295752, 3.5 - offset, 2)
+		isArcaneOrbCastBarActive = true
 	end
 	self:PlaySound(1295752, "warning")
 
@@ -453,7 +453,7 @@ function mod:ArcaneOrb(offset, unit)
 	end
 end
 
-function mod:InexorableAdvance(offset)
+function mod:InexorableAdvance(offset) -- Teleport
 	offset = offset or 0
 	local now = GetTime()
 	local castStart = now - offset

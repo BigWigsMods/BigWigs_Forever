@@ -15,7 +15,7 @@ mod:SetAllowWin(true)
 local putrefactionCount = 1
 local prevPutrefaction = 0
 local prevPutrefactionWasFallback = false
-local activePutrefactionCastBarText = nil
+local isPutrefactionCastBarActive = false
 local activePutrefactionCastBarIDs = {}
 
 --------------------------------------------------------------------------------
@@ -34,7 +34,7 @@ mod.displayName = L.bossName
 mod:SetRenames({
 	[1258572] = {CL.breath}, -- Rotting Breath (Breath)
 	[1258747] = {CL.disease}, -- Mycosis (Disease)
-	[1258974] = {CL.explosions}, -- Putrefaction (Explosions)
+	[1258974] = {CL.explosions, CL.cast:format(CL.explosions), notes = {CL.generalNote, CL.castTimerNote}, original = {1258974, CL.cast:format(mod:SpellName(1258974))}}, -- Putrefaction (Explosions)
 })
 
 --------------------------------------------------------------------------------
@@ -42,16 +42,16 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1258971, soundOnApplied = "alert", soundOnAppliedDose = "alert", dispel = "disease"}, -- Mycosis
-	{1258753, soundOnApplied = "info", soundOnAppliedDose = "info", tip = CL.postDebuffNote:format(mod:SpellName(1258971))}, -- Spore-Scarred
-	{1258572, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Rotting Breath
+	{1258971, soundOnApplied = "alert", soundOnAppliedDose = "alert", dispel = "disease", isPlayerSource = true}, -- Mycosis
+	{1258753, soundOnApplied = "info", soundOnAppliedDose = "info", tip = CL.postDebuffNote:format(mod:SpellName(1258971)), isPlayerSource = true}, -- Spore-Scarred
+	{1258572, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Rotting Breath (Tank Debuff)
 })
 
 function mod:GetOptions()
 	return {
-		{1258572, "TANK_HEALER"}, -- Rotting Breath
-		1258747, -- Mycosis
-		{1258974, "CASTBAR"}, -- Putrefaction
+		{1258572, "TANK_HEALER"}, -- Rotting Breath (Breath)
+		1258747, -- Mycosis (Disease)
+		{1258974, "CASTBAR"}, -- Putrefaction (Explosions)
 	}
 end
 
@@ -63,7 +63,7 @@ function mod:OnEncounterStart()
 	putrefactionCount = 1
 	prevPutrefaction = 0
 	prevPutrefactionWasFallback = false
-	activePutrefactionCastBarText = nil
+	isPutrefactionCastBarActive = false
 	activePutrefactionCastBarIDs = {}
 
 	self:CDBar(1258747, {8.1, nil, 10}, self:GetRename(1258747)) -- Mycosis
@@ -121,7 +121,7 @@ function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, unit, _, _, _, castBarID)
 	end
 end
 
-function mod:Putrefaction(offset, isFallback)
+function mod:Putrefaction(offset, isFallback) -- Explosions
 	offset = offset or 0
 	local now = GetTime()
 	if isFallback then
@@ -133,16 +133,14 @@ function mod:Putrefaction(offset, isFallback)
 	prevPutrefaction = now - offset
 	prevPutrefactionWasFallback = isFallback and true or false
 
-	local putrefactionText
 	if isAfterFallback then
-		if activePutrefactionCastBarText then
-			self:StopCastBar(activePutrefactionCastBarText)
-			activePutrefactionCastBarText = nil
+		if isPutrefactionCastBarActive then
+			self:StopCastBar(1258974, 2)
+			isPutrefactionCastBarActive = false
 		end
 		self:StopBar(CL.count:format(self:GetRename(1258974), putrefactionCount))
-		putrefactionText = CL.count:format(self:GetRename(1258974), putrefactionCount - 1)
 	else
-		putrefactionText = CL.count:format(self:GetRename(1258974), putrefactionCount)
+		local putrefactionText = CL.count:format(self:GetRename(1258974), putrefactionCount)
 		self:StopBar(putrefactionText)
 		self:Message(1258974, "red", putrefactionText)
 		putrefactionCount = putrefactionCount + 1
@@ -150,10 +148,10 @@ function mod:Putrefaction(offset, isFallback)
 	end
 	local remainingCastSeconds = 8 - offset
 	if remainingCastSeconds > 0.5 then
-		self:CastBar(1258974, remainingCastSeconds, putrefactionText)
-		activePutrefactionCastBarText = putrefactionText
+		self:CastBar(1258974, remainingCastSeconds, 2)
+		isPutrefactionCastBarActive = true
 	else
-		activePutrefactionCastBarText = nil
+		isPutrefactionCastBarActive = false
 	end
 	local putrefactionCooldown = 48.1 - offset
 	self:CDBar(1258974, putrefactionCooldown, CL.count:format(self:GetRename(1258974), putrefactionCount))

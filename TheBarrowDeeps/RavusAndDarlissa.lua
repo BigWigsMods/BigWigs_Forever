@@ -18,7 +18,7 @@ local activeCast = {
 	start = nil,
 	units = {},
 }
-local activeCastBarText = nil
+local isPassionNovaCastBarActive = false
 local passionNovaCount = 1
 local outWithABangCount = 1
 local primalAttractionCount = 1
@@ -43,9 +43,9 @@ mod.displayName = L.bossName
 --
 
 mod:SetRenames({
-	[1293180] = {1293180}, -- Passion Nova
+	[1293180] = {1293180, CL.cast:format(mod:SpellName(1293180)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Passion Nova
 	[1292397] = {CL.bombs}, -- Out With a Bang (Bombs)
-	[1292375] = {CL.pull_in}, -- Primal Attraction (Pull In)
+	[1292375] = {CL.mind_control}, -- Primal Attraction (Mind Control)
 })
 
 --------------------------------------------------------------------------------
@@ -53,16 +53,16 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1292397, 1292407, soundOnApplied = "warning", note = CL.bomb}, -- Out With a Bang
+	{1292397, 1292407, soundOnApplied = "warning", note = CL.bomb}, -- Out With a Bang (Bomb)
 	{1292412, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Wicked Discharge
-	{1292375, 1292376, soundOnApplied = "alarm", note = CL.pull_in}, -- Primal Attraction (1292375 first, 1292376 has no description)
+	{1292375, 1292376, soundOnApplied = "alarm", note = CL.mind_control, mechanic = "charmed"}, -- Primal Attraction (Mind Control), 1292375 first because 1292376 has no description
 })
 
 function mod:GetOptions()
 	return {
 		{1293180, "CASTBAR"}, -- Passion Nova
-		1292397, -- Out With a Bang
-		1292375, -- Primal Attraction
+		1292397, -- Out With a Bang (Bombs)
+		1292375, -- Primal Attraction (Mind Control)
 	}
 end
 
@@ -73,7 +73,7 @@ end
 function mod:OnEncounterStart()
 	castCollector = {}
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	isPassionNovaCastBarActive = false
 	passionNovaCount = 1
 	outWithABangCount = 1
 	primalAttractionCount = 1
@@ -127,11 +127,11 @@ local function clearCastEntry(castBarID, isSucceeded)
 		if not isSucceeded and getActiveCastUnit() then
 			return
 		end
-		if activeCastBarText then
+		if isPassionNovaCastBarActive then
 			if not isSucceeded then
-				mod:StopCastBar(activeCastBarText)
+				mod:StopCastBar(1293180, 2)
 			end
-			activeCastBarText = nil
+			isPassionNovaCastBarActive = false
 		end
 		activeCast = { units = {} }
 		castCollector = {}
@@ -194,18 +194,17 @@ function mod:PassionNova()
 	end
 	if prevPassionNovaAlert == 0 or now - prevPassionNovaAlert >= 0.8 then
 		prevPassionNovaAlert = now
-		local passionNovaText = CL.count:format(self:GetRename(1293180), passionNovaCount - 1)
-		if activeCastBarText then
-			self:StopCastBar(activeCastBarText)
+		if isPassionNovaCastBarActive then
+			self:StopCastBar(1293180, 2)
 		end
-		self:Message(1293180, "orange", passionNovaText)
-		self:CastBar(1293180, 2, passionNovaText)
-		activeCastBarText = passionNovaText
+		self:Message(1293180, "orange", CL.count:format(self:GetRename(1293180), passionNovaCount - 1))
+		self:CastBar(1293180, 2, 2)
+		isPassionNovaCastBarActive = true
 		self:PlaySound(1293180, "alert")
 	end
 end
 
-function mod:OutWithABangTimer()
+function mod:OutWithABangTimer() -- Bombs
 	outWithABangCount = outWithABangCount + 1
 	nextOutWithABangTime = nextOutWithABangTime + 30.41
 	local remaining = nextOutWithABangTime - GetTime()
@@ -215,7 +214,7 @@ function mod:OutWithABangTimer()
 	end
 end
 
-function mod:PrimalAttraction(offset, isFallback)
+function mod:PrimalAttraction(offset, isFallback) -- Mind Control
 	offset = offset or 0
 	local now = GetTime()
 	if prevPrimalAttraction > 0 and now - prevPrimalAttraction < 35 then return end
@@ -240,7 +239,7 @@ function mod:PrimalAttraction(offset, isFallback)
 	self:ScheduleCallbackAt(1292375, nextPrimalAttractionTime + 2.5, function() self:PrimalAttractionFallback() end)
 end
 
-function mod:PrimalAttractionFallback()
+function mod:PrimalAttractionFallback() -- Mind Control
 	local now = GetTime()
 	local elapsed = now - nextPrimalAttractionTime
 	self:PrimalAttraction(elapsed, true)

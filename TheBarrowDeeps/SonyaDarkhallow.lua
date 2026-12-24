@@ -24,7 +24,7 @@ local activeCast = {
 	units = {},
 	spellID = nil,
 }
-local activeCastBarText = nil
+local activeCastBarSpellID = nil
 local availableBossUnits = {}
 local polledBoss = {
 	unit = nil,
@@ -39,7 +39,6 @@ local shadowBarrageInIntermission = 0
 local expectedShadowBarrageTime = 0
 local forcefulKickCount = 1
 local fanOfKnivesCount = 1
-local envelopingShadowsCount = 1
 local shadowBarrageCount = 1
 local markOfTheRavenCount = 1
 local prevForcefulKick = 0
@@ -69,8 +68,13 @@ mod:SetRenames({
 	[1292753] = {CL.tank_knockback}, -- Forceful Kick (Tank Knockback)
 	[1292387] = {CL.tank_debuff}, -- Shadow Strike (Tank Debuff)
 	[1292396] = {1292396}, -- Fan of Knives
-	[1292989] = {1292989}, -- Enveloping Shadows
-	[1305053] = {1305053}, -- Shadow Barrage
+	[1292989] = {
+		CL.percent:format(75, mod:SpellName(1292989)), CL.percent:format(50, mod:SpellName(1292989)), CL.percent:format(25, mod:SpellName(1292989)),
+		CL.cast:format(mod:SpellName(1292989)),
+		notes = {CL.messageSpecificHealth:format(75), CL.messageSpecificHealth:format(50), CL.messageSpecificHealth:format(25), CL.castTimerNote},
+		original = false,
+	}, -- Enveloping Shadows
+	[1305053] = {1305053, CL.cast:format(mod:SpellName(1305053)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Shadow Barrage
 	[1308908] = {CL.fixates}, -- Mark of the Raven (Fixates)
 	[1292836] = {1292836}, -- Avatar of Vengeance
 	[1292832] = {CL.weakened}, -- Assimilate (Weakened)
@@ -81,26 +85,26 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1292387, soundOnApplied = "alert", note = CL.tank_debuff, mechanic = "snared"}, -- Shadow Strike
+	{1292387, soundOnApplied = "alert", note = CL.tank_debuff, mechanic = "snared"}, -- Shadow Strike (Tank Debuff)
 	{1292396, soundOnApplied = "alert", dispel = "bleed"}, -- Fan of Knives
 	{1293002, soundOnApplied = "none", tip = CL.debuffGroupAfterCastNote:format(mod:SpellName(1292989))}, -- Deepening Shadows
 	{1305343, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Shadow Pool
-	{1305350, soundOnApplied = "warning", mechanic = "rooted"}, -- Trap of Night
-	{1308908, soundOnApplied = "warning", note = CL.fixate, mechanic = "snared"}, -- Mark of the Raven
+	{1305350, soundOnApplied = "warning", mechanic = "rooted", isPlayerSource = true}, -- Trap of Night
+	{1308908, soundOnApplied = "warning", note = CL.fixate, mechanic = "snared"}, -- Mark of the Raven (Fixate)
 	{1310753, soundOnApplied = "alarm", tip = CL.debuffHitByCastNote:format(mod:SpellName(1308908))}, -- Mark of the Raven
 })
 
 function mod:GetOptions()
 	return {
 		"berserk",
-		{1292753, "TANK_HEALER"}, -- Forceful Kick
-		{1292387, "TANK_HEALER"}, -- Shadow Strike
+		{1292753, "TANK_HEALER"}, -- Forceful Kick (Tank Knockback)
+		{1292387, "TANK_HEALER"}, -- Shadow Strike (Tank Debuff)
 		1292396, -- Fan of Knives
 		{1292989, "CASTBAR"}, -- Enveloping Shadows
 		{1305053, "CASTBAR"}, -- Shadow Barrage
-		1308908, -- Mark of the Raven (using 1308908 for icon instead of 1308915)
-		1292836, -- Avatar of Vengeance (using 1292836 for description instead of 1295565/1285610)
-		1292832, -- Assimilate
+		1308908, -- Mark of the Raven (Fixates), using 1308908 for icon instead of 1308915
+		1292836, -- Avatar of Vengeance, using 1292836 for description instead of 1295565/1285610
+		1292832, -- Assimilate (Weakened)
 	}
 end
 
@@ -147,7 +151,7 @@ function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	availableBossUnits = {}
 	polledBoss = {}
 	isInIntermission = false
@@ -156,7 +160,6 @@ function mod:OnEncounterStart()
 	expectedShadowBarrageTime = 0
 	forcefulKickCount = 1
 	fanOfKnivesCount = 1
-	envelopingShadowsCount = 1
 	shadowBarrageCount = 1
 	markOfTheRavenCount = 1
 	prevForcefulKick = 0
@@ -212,9 +215,9 @@ local function clearCastEntry(castBarID)
 			return
 		end
 		mod:CancelCallback(ENVELOPING_SHADOWS_CHECK_CALLBACK_ID)
-		if activeCastBarText then
-			mod:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
+		if activeCastBarSpellID then
+			mod:StopCastBar(activeCastBarSpellID, activeCastBarSpellID == 1292989 and 4 or 2)
+			activeCastBarSpellID = nil
 		end
 		if castSpellID == 1292753 then
 			prevForcefulKick = 0
@@ -253,7 +256,7 @@ local function startIntermissionShadowBarrage(now, unit, castBarID)
 		units = { [castBarID] = unit },
 		spellID = 1305053,
 	}
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	castCollector = { [castBarID] = activeCast.start }
 	castSpellIDs = { [castBarID] = 1305053 }
 	mod:ShadowBarrage(offset)
@@ -315,7 +318,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		start = now,
 		units = { [castBarID] = unit },
 	}
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
 
@@ -332,9 +335,9 @@ end
 function mod:CheckEnvelopingShadows()
 	if not activeCast.start or (activeCast.spellID and activeCast.spellID ~= 1292396) then return end
 	if not getActiveCastUnit() then
-		if activeCastBarText then
-			self:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
+		if activeCastBarSpellID then
+			self:StopCastBar(activeCastBarSpellID, activeCastBarSpellID == 1292989 and 4 or 2)
+			activeCastBarSpellID = nil
 		end
 		castCollector = {}
 		castSpellIDs = {}
@@ -355,7 +358,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	local castSpellID = castSpellIDs[castBarID] or activeCast.spellID
 	self:CancelCallback(ENVELOPING_SHADOWS_CHECK_CALLBACK_ID)
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	castCollector = {}
 	castSpellIDs = {}
 
@@ -476,7 +479,7 @@ function mod:PollRaidTargets()
 					polledBoss.castStart = nil
 					polledBoss.castBarID = nil
 					polledBoss.castSpellID = nil
-					activeCastBarText = nil
+					activeCastBarSpellID = nil
 					if not castSpellID then
 						if castDuration >= 1.5 then
 							if isInIntermission then
@@ -498,7 +501,7 @@ function mod:PollRaidTargets()
 	end
 end
 
-function mod:ForcefulKick(offset, unit)
+function mod:ForcefulKick(offset, unit) -- Tank Knockback
 	offset = offset or 0
 	local now = GetTime()
 	local castStart = now - offset
@@ -516,7 +519,7 @@ function mod:ForcefulKick(offset, unit)
 	self:PlaySound(1292753, "info")
 end
 
-function mod:ShadowStrike(unit)
+function mod:ShadowStrike(unit) -- Tank Debuff
 	local now = GetTime()
 	if prevShadowStrike > 0 and now - prevShadowStrike < 5 then return end
 	prevShadowStrike = now
@@ -561,13 +564,11 @@ function mod:EnvelopingShadows(offset)
 	self:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 	self:ScheduleCallbackAt(INTERMISSION_END_CALLBACK_ID, castStart + 26.5, function() self:IntermissionOver(castStart) end)
 
-	local envelopingShadowsText = CL.count:format(self:GetRename(1292989), envelopingShadowsCount)
-	self:Message(1292989, "cyan", envelopingShadowsText)
+	self:Message(1292989, "cyan", self:GetRename(1292989, intermissionCount))
 	if offset < 2.5 then
-		self:CastBar(1292989, 3 - offset, envelopingShadowsText)
-		activeCastBarText = envelopingShadowsText
+		self:CastBar(1292989, 3 - offset, 4)
+		activeCastBarSpellID = 1292989
 	end
-	envelopingShadowsCount = envelopingShadowsCount + 1
 	self:Bar(1305053, 6.85 - offset, CL.count:format(self:GetRename(1305053), shadowBarrageCount))
 	expectedShadowBarrageTime = castStart + 7.28
 	-- Backup for players facing away when Sonya teleports in mid-cast
@@ -588,8 +589,8 @@ function mod:ShadowBarrage(offset)
 	self:StopBar(shadowBarrageText)
 	self:Message(1305053, "orange", shadowBarrageText)
 	if offset < 2.5 then
-		self:CastBar(1305053, 3 - offset, shadowBarrageText)
-		activeCastBarText = shadowBarrageText
+		self:CastBar(1305053, 3 - offset, 2)
+		activeCastBarSpellID = 1305053
 	end
 	shadowBarrageCount = shadowBarrageCount + 1
 	if shadowBarrageInIntermission < 3 then
@@ -627,7 +628,7 @@ function mod:IntermissionOver(envelopingShadowsStart)
 	end
 end
 
-function mod:MarkOfTheRavenTimer()
+function mod:MarkOfTheRavenTimer() -- Fixates
 	if isInIntermission then return end
 	markOfTheRavenCount = markOfTheRavenCount + 1
 	nextMarkOfTheRavenTime = nextMarkOfTheRavenTime + 25.5
@@ -650,7 +651,7 @@ function mod:UNIT_HEALTH(_, unit)
 	self:Assimilate()
 end
 
-function mod:Assimilate()
+function mod:Assimilate() -- Weakened
 	local now = GetTime()
 	local assimilateText = self:GetRename(1292832)
 	self:Message(1292832, "green", assimilateText)

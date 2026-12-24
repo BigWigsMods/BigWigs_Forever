@@ -29,6 +29,7 @@ BigWigs:AddSounds("Old Gloomlurker", {
 BigWigs:AddColors("Gharalis the Abyssal", {
 	[1263086] = "red",
 	[1263726] = "orange",
+	[1328846] = "blue",
 	["stages"] = "cyan",
 })
 
@@ -199,6 +200,7 @@ BigWigs:AddSounds("Nythus the Dreambound", {
 })
 
 BigWigs:AddColors("The Wild King", {
+	[1269048] = "blue",
 	[1269150] = "cyan",
 	[1269585] = "red",
 	[1269767] = "yellow",
@@ -242,7 +244,7 @@ BigWigs:AddSounds("Onyxia", {
 
 BigWigs:AddColors("Chillhowl", {
 	[1302623] = {"blue","purple"},
-	[1302770] = "orange",
+	[1302770] = {"blue","orange"},
 	[1302882] = "cyan",
 	[1304936] = "red",
 })

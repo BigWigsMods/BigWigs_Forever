@@ -23,7 +23,7 @@ local activeCast = {
 	units = {},
 	spellID = nil,
 }
-local activeCastBarText = nil
+local activeCastBarSpellID = nil
 local availableBossUnits = {}
 local polledBoss = {
 	unit = nil,
@@ -37,6 +37,7 @@ local rottingSpitCount = 1
 local boilingScreamCount = 1
 local prevRottingSpit = 0
 local prevBoilingScream = 0
+local prevBoilingWater = 0
 local stageStartTime = 0
 
 --------------------------------------------------------------------------------
@@ -54,8 +55,9 @@ mod.displayName = L.bossName
 
 mod:SetRenames({
 	["stages"] = {CL.stage:format(1), CL.stage:format(2), original = false, notes = {CL.stage:format(1), CL.stage:format(2)}}, -- Stages
-	[1263726] = {CL.pools}, -- Rotting Spit (Pools)
-	[1263086] = {CL.raid_damage}, -- Boiling Scream (Raid Damage)
+	[1263726] = {CL.pools, CL.cast:format(CL.pools), notes = {CL.generalNote, CL.castTimerNote}, original = {1263726, CL.cast:format(mod:SpellName(1263726))}}, -- Rotting Spit (Pools)
+	[1263086] = {CL.raid_damage, CL.cast:format(CL.raid_damage), notes = {CL.generalNote, CL.castTimerNote}, original = {1263086, CL.cast:format(mod:SpellName(1263086))}}, -- Boiling Scream (Raid Damage)
+	[1328846] = {CL.underyou:format(mod:SpellName(1328846)), notes = {CL.messageOnYouNote}, original = false}, -- Boiling Water
 })
 
 --------------------------------------------------------------------------------
@@ -65,15 +67,17 @@ mod:SetRenames({
 mod:SetAuraData({
 	{1263738, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Rotting Spit
 	{1298627, soundOnApplied = "alarm", mechanic = "snared"}, -- Reeking Miasma
-	{1263129, soundOnApplied = "warning", dispel = "bleed", note = CL.tank_debuff}, -- Vicious Bite
+	{1263129, soundOnApplied = "warning", dispel = "bleed", note = CL.tank_debuff}, -- Vicious Bite (Tank Debuff)
 	{1263086, soundOnApplied = "none", tip = CL.debuffDotAfterCastNote:format(mod:SpellName(1263086))}, -- Boiling Scream
+	{1328846, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Boiling Water
 })
 
 function mod:GetOptions()
 	return {
 		"stages",
-		{1263726, "CASTBAR"}, -- Rotting Spit
-		{1263086, "CASTBAR"}, -- Boiling Scream
+		{1263726, "CASTBAR"}, -- Rotting Spit (Pools)
+		{1263086, "CASTBAR"}, -- Boiling Scream (Raid Damage)
+		1328846, -- Boiling Water
 	}
 end
 
@@ -109,13 +113,14 @@ function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	availableBossUnits = {}
 	polledBoss = {}
 	rottingSpitCount = 1
 	boilingScreamCount = 1
 	prevRottingSpit = 0
 	prevBoilingScream = 0
+	prevBoilingWater = 0
 	stageStartTime = GetTime()
 	self:SetStage(1)
 
@@ -160,9 +165,9 @@ local function clearCastEntry(castBarID)
 			return
 		end
 		mod:CancelCallback(ROTTING_SPIT_CHECK_CALLBACK_ID)
-		if activeCastBarText then
-			mod:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
+		if activeCastBarSpellID then
+			mod:StopCastBar(activeCastBarSpellID, 2)
+			activeCastBarSpellID = nil
 		end
 		castCollector = {}
 		castSpellIDs = {}
@@ -198,9 +203,9 @@ function mod:EnterStage2()
 	self:CancelCallback(ROTTING_SPIT_CHECK_CALLBACK_ID)
 	self:StopBar(CL.count:format(self:GetRename(1263726), rottingSpitCount))
 	self:StopBar(CL.count:format(self:GetRename(1263086), boilingScreamCount))
-	if activeCastBarText then
-		self:StopCastBar(activeCastBarText)
-		activeCastBarText = nil
+	if activeCastBarSpellID then
+		self:StopCastBar(activeCastBarSpellID, 2)
+		activeCastBarSpellID = nil
 	end
 	activeCast = { units = {} }
 	castCollector = {}
@@ -285,7 +290,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		start = now,
 		units = { [castBarID] = unit },
 	}
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
 
@@ -313,14 +318,24 @@ function mod:CheckRottingSpit()
 	self:RottingSpit(elapsed)
 end
 
-function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
+function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, spellID, castBarID)
+	if unit == "player" then
+		if spellID == 1328846 then
+			local now = GetTime()
+			if now - prevBoilingWater > 2 then
+				prevBoilingWater = now
+				self:PersonalMessage(1328846, false)
+			end
+		end
+		return
+	end
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 	local castStart = castCollector[castBarID]
 	if not castStart then return end
 	local castSpellID = castSpellIDs[castBarID] or activeCast.spellID
 	self:CancelCallback(ROTTING_SPIT_CHECK_CALLBACK_ID)
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	castCollector = {}
 	castSpellIDs = {}
 	if castSpellID then return end
@@ -393,7 +408,7 @@ function mod:PollRaidTargets()
 				end
 			else
 				if polledBoss.castStart then
-					activeCastBarText = nil
+					activeCastBarSpellID = nil
 				end
 				polledBoss = {}
 			end
@@ -423,7 +438,7 @@ function mod:PollRaidTargets()
 							end
 							polledBoss.castStart = polledBoss.swapStart
 							polledBoss.swapStart = nil
-							activeCastBarText = nil
+							activeCastBarSpellID = nil
 							polledBoss.castSpellID = onBossCastStart(now, now - polledBoss.castStart)
 						end
 					elseif not polledBoss.castSpellID and now - polledBoss.castStart >= 2.2 then
@@ -442,7 +457,7 @@ function mod:PollRaidTargets()
 					polledBoss.castBarID = nil
 					polledBoss.castSpellID = nil
 					polledBoss.swapStart = nil
-					activeCastBarText = nil
+					activeCastBarSpellID = nil
 					if not castSpellID then
 						if castDuration >= 2.4 then
 							self:RottingSpit(elapsedFromStart)
@@ -460,7 +475,7 @@ function mod:PollRaidTargets()
 	end
 end
 
-function mod:RottingSpit(offset)
+function mod:RottingSpit(offset) -- Pools
 	offset = offset or 0
 	local now = GetTime()
 	local castStart = now - offset
@@ -471,15 +486,15 @@ function mod:RottingSpit(offset)
 	self:StopBar(text)
 	self:Message(1263726, "orange", text)
 	if offset < 2.5 then
-		self:CastBar(1263726, 3 - offset, text)
-		activeCastBarText = text
+		self:CastBar(1263726, 3 - offset, 2)
+		activeCastBarSpellID = 1263726
 	end
 	rottingSpitCount = rottingSpitCount + 1
 	self:CDBar(1263726, 15.4 - offset, CL.count:format(self:GetRename(1263726), rottingSpitCount))
 	self:PlaySound(1263726, "alert")
 end
 
-function mod:BoilingScream(offset)
+function mod:BoilingScream(offset) -- Raid Damage
 	offset = offset or 0
 	local now = GetTime()
 	local castStart = now - offset
@@ -490,8 +505,8 @@ function mod:BoilingScream(offset)
 	self:StopBar(text)
 	self:Message(1263086, "red", text)
 	if offset < 1.5 then
-		self:CastBar(1263086, 2 - offset, text)
-		activeCastBarText = text
+		self:CastBar(1263086, 2 - offset, 2)
+		activeCastBarSpellID = 1263086
 	end
 	boilingScreamCount = boilingScreamCount + 1
 	self:PlaySound(1263086, "alarm")

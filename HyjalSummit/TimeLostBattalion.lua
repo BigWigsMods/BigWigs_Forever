@@ -25,7 +25,7 @@ local activeCast = {
 	spellID = nil,
 	powerType = nil,
 }
-local activeCastBarText = nil
+local activeCastBarSpellID = nil
 local activeBoss = "vaelorian"
 local encounterStartTime = 0
 local addsCount = 1
@@ -56,9 +56,9 @@ mod.displayName = L.bossName
 mod:SetRenames({
 	["adds"] = {CL.adds, original = false, notes = {CL.adds}}, -- Adds
 	[1290729] = {CL.dispels}, -- Fel Kindling (Dispels)
-	[1291019] = {1291019}, -- Metamorphosis
-	[1291080] = {1291080}, -- Boulder Toss
-	[1291107] = {CL.knockback}, -- Avalanche Wave (Knockback)
+	[1291019] = {1291019, CL.cast:format(mod:SpellName(1291019)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Metamorphosis
+	[1291080] = {1291080, CL.cast:format(mod:SpellName(1291080)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Boulder Toss
+	[1291107] = {CL.knockback, CL.cast:format(CL.knockback), notes = {CL.generalNote, CL.castTimerNote}, original = {1291107, CL.cast:format(mod:SpellName(1291107))}}, -- Avalanche Wave (Knockback)
 	[1291148] = {CL.shield}, -- Prismatic Aegis (Shield)
 })
 
@@ -68,11 +68,11 @@ mod:SetRenames({
 
 mod:SetAuraData({
 	{1290729, soundOnApplied = "alert", dispel = "magic"}, -- Fel Kindling
-	{1290793, soundOnApplied = "warning", note = CL.tank_debuff}, -- Chaos Brand
+	{1290793, soundOnApplied = "warning", note = CL.tank_debuff}, -- Chaos Brand (Tank Debuff)
 	{1313148, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Fel Fire
 	{1313152, soundOnApplied = "alert", dispel = "curse"}, -- Curse of the Mountain
 	{1313153, soundOnApplied = "alert", dispel = "curse", mechanic = "rooted", tip = CL.postDebuffNote:format(mod:SpellName(1313152))}, -- Curse of the Mountain
-	{1291147, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Phasic Rend
+	{1291147, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Phasic Rend (Tank Debuff)
 	{1313330, soundOnApplied = "alert", soundOnAppliedDose = "alert", dispel = "magic"}, -- Arcane Bloom
 	{1291383, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Arcane Bloom
 	{1294208, soundOnApplied = "info", dispel = "poison", mechanic = "snared", tip = CL.debuffHitByCastNote:format(mod:SpellName(1294189))}, -- Slow Poison
@@ -81,11 +81,11 @@ mod:SetAuraData({
 function mod:GetOptions()
 	return {
 		"adds",
-		1290729, -- Fel Kindling
+		1290729, -- Fel Kindling (Dispels)
 		{1291019, "CASTBAR"}, -- Metamorphosis
 		{1291080, "CASTBAR"}, -- Boulder Toss
-		{1291107, "CASTBAR"}, -- Avalanche Wave
-		1291148, -- Prismatic Aegis
+		{1291107, "CASTBAR"}, -- Avalanche Wave (Knockback)
+		1291148, -- Prismatic Aegis (Shield)
 	}
 end
 
@@ -103,7 +103,7 @@ function mod:OnEncounterStart()
 		spellID = nil,
 		powerType = nil,
 	}
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	activeBoss = "vaelorian"
 	encounterStartTime = GetTime()
 	addsCount = 1
@@ -167,9 +167,9 @@ local function clearCastEntry(castBarID)
 			spellID = nil,
 			powerType = nil,
 		}
-		if activeCastBarText then
-			mod:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
+		if activeCastBarSpellID then
+			mod:StopCastBar(activeCastBarSpellID, 2)
+			activeCastBarSpellID = nil
 		end
 	end
 end
@@ -227,7 +227,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		spellID = nil,
 		powerType = powerType,
 	}
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 
 	if powerType == 0 then -- Vaelorian (Mana)
 		local canCastFelKindling = (prevFelKindling == 0 or now - prevFelKindling >= 40) and (prevMetamorphosis == 0 or now - prevMetamorphosis >= 32.5)
@@ -326,7 +326,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 			spellID = nil,
 			powerType = nil,
 		}
-		activeCastBarText = nil
+		activeCastBarSpellID = nil
 	else
 		castCollector[castBarID] = nil
 		castSpellIDs[castBarID] = nil
@@ -387,7 +387,7 @@ function mod:AddsWave()
 	self:PlaySound("adds", "info")
 end
 
-function mod:FelKindling(elapsed)
+function mod:FelKindling(elapsed) -- Dispels
 	elapsed = elapsed or 0
 	local now = GetTime()
 	if prevFelKindling > 0 and now - prevFelKindling < 8 then return end
@@ -418,8 +418,8 @@ function mod:Metamorphosis(elapsed)
 	self:Message(1291019, "red", metamorphosisText)
 	local remainingCastSeconds = 3 - elapsed
 	if remainingCastSeconds > 0.3 then
-		self:CastBar(1291019, remainingCastSeconds, metamorphosisText)
-		activeCastBarText = metamorphosisText
+		self:CastBar(1291019, remainingCastSeconds, 2)
+		activeCastBarSpellID = 1291019
 	end
 	metamorphosisCount = metamorphosisCount + 1
 	self:CDBar(1291019, {53.4 - elapsed, nil, 10}, CL.count:format(self:GetRename(1291019), metamorphosisCount))
@@ -441,15 +441,15 @@ function mod:BoulderToss(elapsed)
 	self:Message(1291080, "orange", boulderTossText)
 	local remainingCastSeconds = 2 - elapsed
 	if remainingCastSeconds > 0.3 then
-		self:CastBar(1291080, remainingCastSeconds, boulderTossText)
-		activeCastBarText = boulderTossText
+		self:CastBar(1291080, remainingCastSeconds, 2)
+		activeCastBarSpellID = 1291080
 	end
 	boulderTossCount = boulderTossCount + 1
 	self:CDBar(1291080, {15.0 - elapsed, nil, 15}, CL.count:format(self:GetRename(1291080), boulderTossCount))
 	self:PlaySound(1291080, "alert")
 end
 
-function mod:AvalancheWave(elapsed)
+function mod:AvalancheWave(elapsed) -- Knockback
 	elapsed = elapsed or 0
 	local now = GetTime()
 	if prevAvalancheWave > 0 and now - prevAvalancheWave < 15 then return end
@@ -463,15 +463,15 @@ function mod:AvalancheWave(elapsed)
 	self:Message(1291107, "red", avalancheWaveText)
 	local remainingCastSeconds = 4 - elapsed
 	if remainingCastSeconds > 0.3 then
-		self:CastBar(1291107, remainingCastSeconds, avalancheWaveText)
-		activeCastBarText = avalancheWaveText
+		self:CastBar(1291107, remainingCastSeconds, 2)
+		activeCastBarSpellID = 1291107
 	end
 	avalancheWaveCount = avalancheWaveCount + 1
 	self:CDBar(1291107, {25.1 - elapsed, nil, 15}, CL.count:format(self:GetRename(1291107), avalancheWaveCount))
 	self:PlaySound(1291107, "warning")
 end
 
-function mod:PrismaticAegis()
+function mod:PrismaticAegis() -- Shield
 	local now = GetTime()
 	if prevPrismaticAegis > 0 and now - prevPrismaticAegis < 20 then return end
 	prevPrismaticAegis = now

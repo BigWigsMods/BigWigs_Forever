@@ -25,7 +25,7 @@ local activeCast = {
 	units = {},
 	spellID = nil,
 }
-local activeCastBarText = nil
+local activeCastBarSpellID = nil
 local isStage2ChannelStopScheduled = false
 local availableBossUnits = {}
 local polledBoss = {
@@ -89,12 +89,12 @@ mod:SetRenames({
 	["stages"] = {CL.stage:format(1), CL.stage:format(2), original = false, notes = {CL.stage:format(1), CL.stage:format(2)}}, -- Stages
 	[1271351] = {CL.marks}, -- Lunar Mark (Marks)
 	[1270650] = {CL.tank_bomb}, -- Lunar Fire (Tank Bomb)
-	[1286114] = {1286114}, -- Starfall
-	[1271632] = {1271632}, -- Astral Bulwark
-	[1288388] = {CL.knockbacks}, -- Lunar Cascade (Knockbacks)
+	[1286114] = {1286114, CL.cast:format(mod:SpellName(1286114)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Starfall
+	[1271632] = {1271632, CL.cast:format(mod:SpellName(1271632)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Astral Bulwark
+	[1288388] = {CL.knockbacks, CL.cast:format(CL.knockbacks), notes = {CL.generalNote, CL.castTimerNote}, original = {1288388, CL.cast:format(mod:SpellName(1288388))}}, -- Lunar Cascade (Knockbacks)
 	[1271352] = {CL.marks}, -- Umbral Mark (Marks)
 	[1270651] = {CL.tank_bomb}, -- Umbral Fire (Tank Bomb)
-	[1293989] = {CL.pull_in}, -- Singularity (Pull In)
+	[1293989] = {CL.pull_in, CL.cast:format(CL.pull_in), notes = {CL.generalNote, CL.castTimerNote}, original = {1293989, CL.cast:format(mod:SpellName(1293989))}}, -- Singularity (Pull In)
 })
 
 --------------------------------------------------------------------------------
@@ -104,8 +104,8 @@ mod:SetRenames({
 mod:SetAuraData({
 	{1271351, soundOnApplied = "warning", dispel = "magic"}, -- Lunar Mark
 	{1271352, soundOnApplied = "warning", dispel = "magic"}, -- Umbral Mark
-	{1270650, soundOnApplied = "warning", dispel = "magic", note = CL.tank_debuff}, -- Lunar Fire
-	{1270651, soundOnApplied = "warning", dispel = "magic", note = CL.tank_debuff}, -- Umbral Fire
+	{1270650, soundOnApplied = "warning", dispel = "magic", note = CL.tank_debuff}, -- Lunar Fire (Tank Debuff)
+	{1270651, soundOnApplied = "warning", dispel = "magic", note = CL.tank_debuff}, -- Umbral Fire (Tank Debuff)
 	{1271414, soundOnApplied = "underyou", soundOnAppliedDose = "none", mechanic = "snared"}, -- Collapsing Star
 	{1294914, soundOnApplied = "underyou", soundOnAppliedDose = "none", mechanic = "snared"}, -- Umbral Collapse
 	{1293991, soundOnApplied = "alarm"}, -- Singularity
@@ -115,15 +115,15 @@ function mod:GetOptions()
 	return {
 		"stages",
 		-- Stage 1
-		1271351, -- Lunar Mark
-		{1270650, "TANK_HEALER", "ME_ONLY_EMPHASIZE"}, -- Lunar Fire
+		1271351, -- Lunar Mark (Marks)
+		{1270650, "TANK_HEALER", "ME_ONLY_EMPHASIZE"}, -- Lunar Fire (Tank Bomb)
 		{1286114, "CASTBAR"}, -- Starfall
 		{1271632, "CASTBAR"}, -- Astral Bulwark
-		{1288388, "CASTBAR"}, -- Lunar Cascade
+		{1288388, "CASTBAR"}, -- Lunar Cascade (Knockbacks)
 		-- Stage 2
-		1271352, -- Umbral Mark
-		{1270651, "TANK_HEALER", "ME_ONLY_EMPHASIZE"}, -- Umbral Fire
-		{1293989, "CASTBAR"}, -- Singularity
+		1271352, -- Umbral Mark (Marks)
+		{1270651, "TANK_HEALER", "ME_ONLY_EMPHASIZE"}, -- Umbral Fire (Tank Bomb)
+		{1293989, "CASTBAR"}, -- Singularity (Pull In)
 	}, {
 		[1271351] = CL.stage:format(1),
 		[1271352] = CL.stage:format(2),
@@ -170,7 +170,7 @@ function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	isStage2ChannelStopScheduled = false
 	availableBossUnits = {}
 	polledBoss = {}
@@ -253,9 +253,9 @@ local function clearCastEntry(castBarID)
 		mod:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 		castCollector = {}
 		castSpellIDs = {}
-		if activeCastBarText then
-			mod:StopCastBar(activeCastBarText)
-			activeCastBarText = nil
+		if activeCastBarSpellID then
+			mod:StopCastBar(activeCastBarSpellID, 2)
+			activeCastBarSpellID = nil
 		end
 		if castSpellID == 1270650 and timers.lunarFireInStage > 0 then
 			mod:StopBar(CL.count:format(mod:GetRename(1270650), timers.lunarFireCount))
@@ -477,7 +477,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		start = now,
 		units = { [castBarID] = unit },
 	}
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
 	polledBoss.castStart = nil
@@ -496,7 +496,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	local castSpellID = castSpellIDs[castBarID]
 	self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 	activeCast = { units = {} }
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	castCollector = {}
 	castSpellIDs = {}
 	if castSpellID then return end
@@ -610,7 +610,7 @@ function mod:PollRaidTargets()
 						end
 						if now - polledBoss.castStart >= confirmElapsed then
 							self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
-							activeCastBarText = nil
+							activeCastBarSpellID = nil
 							if not polledBoss.castSpellID then
 								onBossCastEnd(now, polledBoss.castStart, polledBoss.swapStart - polledBoss.castStart, now - polledBoss.castStart, polledBoss.unit)
 							end
@@ -634,7 +634,7 @@ function mod:PollRaidTargets()
 					polledBoss.castBarID = nil
 					polledBoss.castSpellID = nil
 					polledBoss.swapStart = nil
-					activeCastBarText = nil
+					activeCastBarSpellID = nil
 					if not castSpellID then
 						onBossCastEnd(now, castStart, castDuration, elapsedFromStart, polledBoss.unit)
 					end
@@ -668,7 +668,7 @@ function mod:PollRaidTargets()
 	end
 end
 
-function mod:LunarMark(offset, isFallback)
+function mod:LunarMark(offset, isFallback) -- Marks
 	offset = offset or 0
 	timers.prevLunarMark = GetTime() - offset
 	timers.isPrevLunarMarkFallback = isFallback and true or false
@@ -706,7 +706,7 @@ function mod:LunarMark(offset, isFallback)
 	self:PlaySound(1271351, "alert")
 end
 
-function mod:LunarFire(offset, isFallback, unit)
+function mod:LunarFire(offset, isFallback, unit) -- Tank Bomb
 	offset = offset or 0
 	timers.prevLunarFireBeforeCast = timers.prevLunarFire
 	timers.prevLunarFire = GetTime() - offset
@@ -735,8 +735,8 @@ function mod:Starfall(offset, isFallback)
 	self:StopBar(text)
 	self:Message(1286114, "red", text)
 	if offset < 2 then
-		self:CastBar(1286114, 2.5 - offset, text)
-		activeCastBarText = text
+		self:CastBar(1286114, 2.5 - offset, 2)
+		activeCastBarSpellID = 1286114
 	end
 	timers.starfallCount = timers.starfallCount + 1
 	timers.starfallInStage = timers.starfallInStage + 1
@@ -776,8 +776,8 @@ function mod:AstralBulwark(offset)
 	self:StopBar(text)
 	self:Message(1271632, "cyan", text)
 	if offset < 1.5 then
-		self:CastBar(1271632, 2 - offset, text)
-		activeCastBarText = text
+		self:CastBar(1271632, 2 - offset, 2)
+		activeCastBarSpellID = 1271632
 	end
 	timers.astralBulwarkCount = timers.astralBulwarkCount + 1
 	timers.astralBulwarkInStage = timers.astralBulwarkInStage + 1
@@ -788,7 +788,7 @@ function mod:AstralBulwark(offset)
 	self:PlaySound(1271632, "long")
 end
 
-function mod:LunarCascade(offset)
+function mod:LunarCascade(offset) -- Knockbacks
 	offset = offset or 0
 	timers.prevLunarCascade = GetTime() - offset
 	self:CancelCallback(1288388)
@@ -797,7 +797,7 @@ function mod:LunarCascade(offset)
 	self:StopBar(text)
 	self:Message(1288388, "orange", text)
 	if offset < 9 then
-		self:CastBar(1288388, 10 - offset, text)
+		self:CastBar(1288388, 10 - offset, 2)
 	end
 	timers.lunarCascadeCount = timers.lunarCascadeCount + 1
 	timers.lunarCascadeInStage = timers.lunarCascadeInStage + 1
@@ -813,7 +813,7 @@ function mod:StartStage2()
 	activeCast = { units = {} }
 	castCollector = {}
 	castSpellIDs = {}
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	polledBoss.castStart = nil
 	polledBoss.castSpellID = nil
 	polledBoss.swapStart = nil
@@ -837,7 +837,7 @@ function mod:StartStage2()
 	self:ScheduleCallback(1293989, 65.8, function() self:Singularity(1.5) end)
 end
 
-function mod:UmbralMark(offset, isFallback)
+function mod:UmbralMark(offset, isFallback) -- Marks
 	offset = offset or 0
 	timers.prevUmbralMark = GetTime() - offset
 	timers.isPrevUmbralMarkFallback = isFallback and true or false
@@ -858,7 +858,7 @@ function mod:UmbralMark(offset, isFallback)
 	self:PlaySound(1271352, "alert")
 end
 
-function mod:UmbralFire(offset, isFallback, unit)
+function mod:UmbralFire(offset, isFallback, unit) -- Tank Bomb
 	offset = offset or 0
 	timers.prevUmbralFireBeforeCast = timers.prevUmbralFire
 	timers.prevUmbralFire = GetTime() - offset
@@ -877,7 +877,7 @@ function mod:UmbralFire(offset, isFallback, unit)
 	self:PlaySound(1270651, "info")
 end
 
-function mod:Singularity(offset)
+function mod:Singularity(offset) -- Pull In
 	offset = offset or 0
 	local now = GetTime()
 	if timers.prevSingularity > 0 and now - timers.prevSingularity < 30 then return end
@@ -893,8 +893,8 @@ function mod:Singularity(offset)
 	self:StopBar(text)
 	self:Message(1293989, "red", text)
 	if offset < 1.5 then
-		self:CastBar(1293989, 2 - offset, text)
-		activeCastBarText = text
+		self:CastBar(1293989, 2 - offset, 2)
+		activeCastBarSpellID = 1293989
 	end
 	timers.singularityCount = timers.singularityCount + 1
 	self:PlaySound(1293989, "warning")
@@ -915,7 +915,7 @@ function mod:StartStage1(offset)
 	activeCast = { units = {} }
 	castCollector = {}
 	castSpellIDs = {}
-	activeCastBarText = nil
+	activeCastBarSpellID = nil
 	polledBoss.castStart = nil
 	polledBoss.castSpellID = nil
 	polledBoss.swapStart = nil

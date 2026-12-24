@@ -17,7 +17,7 @@ local STARSURGE_CHECK_CALLBACK_ID = 2
 local RAID_TARGET_POLL_CALLBACK_ID = 3
 
 local encounterStartTime = 0
-local starsongCast = { start = nil, collector = {}, alertedByCastBarID = {}, units = {}, isAlerted = false, barText = nil }
+local starsongCast = { start = nil, collector = {}, alertedByCastBarID = {}, units = {}, isAlerted = false, isCastBarActive = false }
 local lastStarsurgeEnd = 0
 local isStarsurgeRetrying = false
 local prevStarsurgeLanded = 0
@@ -27,7 +27,7 @@ local sendarielUnits = {}
 local otherCastCollector = {}
 local otherCastSpellID = {}
 local tranquilityState = {
-	castBarText = nil,
+	isCastBarActive = false,
 	activeText = nil,
 	castStart = nil,
 	channelStart = nil,
@@ -77,9 +77,9 @@ mod.displayName = L.bossName
 
 mod:SetRenames({
 	[1281765] = {CL.adds}, -- Force of Nature (Adds)
-	[1289129] = {1289129}, -- Hurricane
-	[1280472] = {1280472}, -- Starsurge
-	[1280634] = {CL.kick}, -- Tranquility (Kick)
+	[1289129] = {1289129, CL.cast:format(mod:SpellName(1289129)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Hurricane
+	[1280472] = {1280472, CL.cast:format(mod:SpellName(1280472)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Starsurge
+	[1280634] = {CL.kick, CL.cast:format(CL.kick), notes = {CL.generalNote, CL.castTimerNote}, original = {1280634, CL.cast:format(mod:SpellName(1280634))}}, -- Tranquility (Kick)
 	[1289136] = {1289136}, -- Dire Cat Form
 	[1289137] = {1289137}, -- Dire Bear Form
 	[1289145] = {CL.roar}, -- Empowering Roar (Roar)
@@ -95,24 +95,24 @@ mod:SetAuraData({
 	{1289130, soundOnApplied = "underyou", mechanic = "snared", tip = CL.debuffUnderYouNote}, -- Hurricane
 	{1289133, soundOnApplied = "alert", dispel = "poison"}, -- Mass Insect Swarm
 	{1280468, soundOnApplied = "alert", dispel = "magic"}, -- Moonfire
-	{1335345, soundOnApplied = "info"}, -- Arcane Weakness
-	{1289140, soundOnApplied = "info", dispel = "bleed", note = CL.tank_debuff}, -- Rake
-	{1289141, soundOnApplied = "warning", dispel = "bleed", mechanic = "snared", note = CL.tank_debuff}, -- Rip
-	{1289126, soundOnApplied = "none"}, -- Emerald Weakness
-	{1289131, soundOnApplied = "none"}, -- Astral Weakness
+	{1335345, soundOnApplied = "underyou", note = CL.pools, tip = CL.debuffUnderYouNote}, -- Arcane Weakness (Pools)
+	{1289140, soundOnApplied = "info", dispel = "bleed", note = CL.tank_debuff}, -- Rake (Tank Debuff)
+	{1289141, soundOnApplied = "warning", dispel = "bleed", mechanic = "snared", note = CL.tank_debuff}, -- Rip (Tank Debuff)
+	{1289126, soundOnApplied = "none", isPlayerSource = true}, -- Emerald Weakness
+	{1289131, soundOnApplied = "none", isPlayerSource = true}, -- Astral Weakness
 })
 
 function mod:GetOptions()
 	return {
-		1281765, -- Force of Nature
+		1281765, -- Force of Nature (Adds)
 		{1289129, "CASTBAR"}, -- Hurricane
 		{1280472, "CASTBAR", "ME_ONLY_EMPHASIZE"}, -- Starsurge
-		{1280634, "CASTBAR"}, -- Tranquility
+		{1280634, "CASTBAR"}, -- Tranquility (Kick)
 		1289136, -- Dire Cat Form
 		1289137, -- Dire Bear Form
-		1289145, -- Empowering Roar
-		{1289141, "TANK_HEALER"}, -- Rip
-		1289238, -- Tiger's Fury
+		1289145, -- Empowering Roar (Roar)
+		{1289141, "TANK_HEALER"}, -- Rip (Bleed)
+		1289238, -- Tiger's Fury (Enrage)
 	}
 end
 
@@ -152,7 +152,7 @@ end
 
 function mod:OnEncounterStart()
 	encounterStartTime = GetTime()
-	starsongCast = { start = nil, collector = {}, alertedByCastBarID = {}, units = {}, isAlerted = false, barText = nil }
+	starsongCast = { start = nil, collector = {}, alertedByCastBarID = {}, units = {}, isAlerted = false, isCastBarActive = false }
 	lastStarsurgeEnd = 0
 	isStarsurgeRetrying = false
 	prevStarsurgeLanded = 0
@@ -162,7 +162,7 @@ function mod:OnEncounterStart()
 	otherCastCollector = {}
 	otherCastSpellID = {}
 	tranquilityState = {
-		castBarText = nil,
+		isCastBarActive = false,
 		activeText = nil,
 		castStart = nil,
 		channelStart = nil,
@@ -272,9 +272,9 @@ local function clearStarsongCastEntry(castBarID, isCancelled)
 			return
 		end
 		mod:CancelCallback(STARSURGE_CHECK_CALLBACK_ID)
-		if starsongCast.barText then
-			mod:StopCastBar(starsongCast.barText)
-			starsongCast.barText = nil
+		if starsongCast.isCastBarActive then
+			mod:StopCastBar(1280472, 2)
+			starsongCast.isCastBarActive = false
 		end
 		if isCancelled and wasCastAlerted then
 			isStarsurgeRetrying = true
@@ -301,14 +301,13 @@ local function startTranquilityChannel(channelStartTime, fallbackOffset, castBar
 		mod:TranquilityCast(fallbackOffset)
 	end
 	mod:CancelCallback(1280634)
-	if tranquilityState.castBarText then
-		mod:StopCastBar(tranquilityState.castBarText)
+	if tranquilityState.isCastBarActive then
+		mod:StopCastBar(1280634, 2)
 	end
 	tranquilityState.channelStart = channelStartTime
 	tranquilityState.castStart = nil
-	local tranquilityText = tranquilityState.activeText or CL.count:format(mod:GetRename(1280634), tranquilityCount)
-	mod:CastBar(1280634, castBarDuration, tranquilityText)
-	tranquilityState.castBarText = tranquilityText
+	mod:CastBar(1280634, castBarDuration, 2)
+	tranquilityState.isCastBarActive = true
 	mod:ScheduleCallback(1280634, endCallbackDelay, function() mod:TranquilityEnd(false, 10.5, false) end)
 end
 
@@ -482,7 +481,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		starsongCast.start = now
 		starsongCast.units = { [castBarID] = unit }
 		starsongCast.isAlerted = false
-		starsongCast.barText = nil
+		starsongCast.isCastBarActive = false
 		starsongCast.collector = { [castBarID] = now }
 		starsongCast.alertedByCastBarID = {}
 
@@ -565,8 +564,8 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 		local castDuration = now - castStart
 		self:CancelCallback(STARSURGE_CHECK_CALLBACK_ID)
 		if castDuration < 2.2 then
-			if starsongCast.barText then
-				self:StopCastBar(starsongCast.barText)
+			if starsongCast.isCastBarActive then
+				self:StopCastBar(1280472, 2)
 			end
 			if wasCastAlerted then
 				prevStarsurgeAlert = 0
@@ -579,7 +578,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 		starsongCast.units = {}
 		starsongCast.start = nil
 		starsongCast.isAlerted = false
-		starsongCast.barText = nil
+		starsongCast.isCastBarActive = false
 		if castDuration >= 2.2 then
 			self:StarsurgeLanded(unit, wasCastAlerted)
 		end
@@ -732,9 +731,9 @@ function mod:PollRaidTargets()
 					if castDuration >= 2.7 then
 						self:StarsurgeLanded(polledStarsong.unit, wasCastAlerted)
 					elseif wasCastAlerted then
-						if starsongCast.barText then
-							self:StopCastBar(starsongCast.barText)
-							starsongCast.barText = nil
+						if starsongCast.isCastBarActive then
+							self:StopCastBar(1280472, 2)
+							starsongCast.isCastBarActive = false
 						end
 						prevStarsurgeAlert = 0
 						if castDuration <= 1.85 then
@@ -986,7 +985,7 @@ function mod:Hurricane(offset, isFallback)
 	if isAfterFallback then
 		local remainingSeconds = 3 - offset
 		if remainingSeconds > 0.3 then
-			self:CastBar(1289129, remainingSeconds, CL.count:format(self:GetRename(1289129), hurricaneCount - 1))
+			self:CastBar(1289129, remainingSeconds, 2)
 		end
 		local nextHurricaneText = CL.count:format(self:GetRename(1289129), hurricaneCount)
 		self:StopBar(nextHurricaneText)
@@ -1000,7 +999,7 @@ function mod:Hurricane(offset, isFallback)
 	self:Message(1289129, "orange", hurricaneText)
 	local remainingSeconds = 3 - offset
 	if remainingSeconds > 0.3 then
-		self:CastBar(1289129, remainingSeconds, hurricaneText)
+		self:CastBar(1289129, remainingSeconds, 2)
 	end
 	self:PlaySound(1289129, "alarm")
 	hurricaneCount = hurricaneCount + 1
@@ -1019,8 +1018,8 @@ function mod:StarsurgeCast(elapsed, unit)
 	self:SecretTargetMessage(1280472, "red", unit, starsurgeText)
 	local remainingSeconds = 3 - elapsed
 	if remainingSeconds > 0.3 then
-		self:CastBar(1280472, remainingSeconds, starsurgeText)
-		starsongCast.barText = starsurgeText
+		self:CastBar(1280472, remainingSeconds, 2)
+		starsongCast.isCastBarActive = true
 	end
 	self:PlaySound(1280472, "alert")
 end
@@ -1043,7 +1042,7 @@ function mod:StarsurgeLanded(unit, wasCastAlerted)
 	self:CDBar(1280472, {20.0, nil, 10}, CL.count:format(self:GetRename(1280472), starsurgeCount))
 end
 
-function mod:ForceOfNature(offset)
+function mod:ForceOfNature(offset) -- Adds
 	offset = offset or 0
 	local now = GetTime()
 	if prevForceOfNature > 0 and now - prevForceOfNature < 30 then return end
@@ -1059,7 +1058,7 @@ function mod:ForceOfNature(offset)
 	self:PlaySound(1281765, "info")
 end
 
-function mod:TranquilityCast(offset)
+function mod:TranquilityCast(offset) -- Kick
 	offset = offset or 0
 	local now = GetTime()
 	local castTime = now - offset
@@ -1075,21 +1074,21 @@ function mod:TranquilityCast(offset)
 	self:Message(1280634, "red", tranquilityText)
 	local remainingSeconds = 1.5 - offset
 	if remainingSeconds > 0.2 then
-		self:CastBar(1280634, remainingSeconds, tranquilityText)
-		tranquilityState.castBarText = tranquilityText
+		self:CastBar(1280634, remainingSeconds, 2)
+		tranquilityState.isCastBarActive = true
 	end
 	self:PlaySound(1280634, "warning")
 	self:ScheduleCallback(1280634, 2.0 - offset, function() self:TranquilityEnd(false, 0.5, false) end)
 end
 
-function mod:TranquilityEnd(isInterrupted, offset, isFallback)
+function mod:TranquilityEnd(isInterrupted, offset, isFallback) -- Kick
 	offset = offset or 0
 	local now = GetTime()
 	local endTime = now - offset
 	self:CancelCallback(1280634)
-	if tranquilityState.castBarText then
-		self:StopCastBar(tranquilityState.castBarText)
-		tranquilityState.castBarText = nil
+	if tranquilityState.isCastBarActive then
+		self:StopCastBar(1280634, 2)
+		tranquilityState.isCastBarActive = false
 	end
 	tranquilityState.activeText = nil
 	tranquilityState.castStart = nil
@@ -1199,7 +1198,7 @@ function mod:BaelinStun(offset)
 	self:ScheduleCallback(1289136, 11.6 - offset, function() self:DireCatForm(1.2) end)
 end
 
-function mod:EmpoweringRoar()
+function mod:EmpoweringRoar() -- Roar
 	local now = GetTime()
 	if prevEmpoweringRoar > 0 and now - prevEmpoweringRoar < 30 then return end
 	prevEmpoweringRoar = now
@@ -1213,7 +1212,7 @@ function mod:EmpoweringRoar()
 	self:PlaySound(1289145, "long")
 end
 
-function mod:Rip()
+function mod:Rip() -- Bleed
 	local ripText = CL.count:format(self:GetRename(1289141), ripCount)
 	self:StopBar(ripText)
 	self:Message(1289141, "purple", ripText)
@@ -1221,7 +1220,7 @@ function mod:Rip()
 	self:PlaySound(1289141, "alert")
 end
 
-function mod:TigersFury()
+function mod:TigersFury() -- Enrage
 	local tigersFuryText = CL.count:format(self:GetRename(1289238), tigersFuryCount)
 	self:StopBar(tigersFuryText)
 	self:Message(1289238, "orange", tigersFuryText)

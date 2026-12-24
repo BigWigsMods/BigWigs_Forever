@@ -14,8 +14,8 @@ mod:SetAllowWin(true)
 
 local castCollector = {}
 local castSpellIDs = {}
-local activeArraxCastBarText = nil
-local activeKhalithCastBarText = nil
+local isArraxCastBarActive = false
+local activeKhalithCastBarSpellID = nil
 local activeStartCastBarIDByUnit = {}
 local lastCastStartByUnit = {}
 local activeChannelByUnit = {}
@@ -52,10 +52,10 @@ mod.displayName = L.bossName
 --
 
 mod:SetRenames({
-	[1292327] = {CL.tank_hit}, -- Dreadful Pierce (Tank Hit)
+	[1292327] = {CL.tank_hit, CL.cast:format(CL.tank_hit), notes = {CL.generalNote, CL.castTimerNote}, original = {1292327, CL.cast:format(mod:SpellName(1292327))}}, -- Dreadful Pierce (Tank Hit)
 	[1292328] = {CL.poison}, -- Ruinous Blight (Poison)
-	[1308207] = {CL.fixate}, -- Fixate (Fixate)
-	[1308194] = {1308194}, -- Coiled Gallows
+	[1308207] = {CL.fixate, CL.cast:format(CL.fixate), notes = {CL.generalNote, CL.castTimerNote}, original = {1308207, CL.cast:format(mod:SpellName(1308207))}}, -- Fixate (Fixate)
+	[1308194] = {CL.web, CL.cast:format(CL.web), notes = {CL.generalNote, CL.castTimerNote}, original = {1308194, CL.cast:format(mod:SpellName(1308194))}}, -- Coiled Gallows (Web)
 })
 
 --------------------------------------------------------------------------------
@@ -63,17 +63,17 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1292328, soundOnApplied = "alert", dispel = "poison", note = CL.poison}, -- Ruinous Blight
+	{1292328, soundOnApplied = "alert", dispel = "poison", note = CL.poison}, -- Ruinous Blight (Poison)
 	{1308207, soundOnApplied = "warning"}, -- Fixate
 })
 
 function mod:GetOptions()
 	return {
 		"berserk",
-		{1292327, "TANK_HEALER", "CASTBAR"}, -- Dreadful Pierce
-		1292328, -- Ruinous Blight
-		{1308207, "CASTBAR", "ME_ONLY_EMPHASIZE"}, -- Fixate
-		{1308194, "CASTBAR", "ME_ONLY_EMPHASIZE"}, -- Coiled Gallows
+		{1292327, "TANK_HEALER", "CASTBAR"}, -- Dreadful Pierce (Tank Hit)
+		1292328, -- Ruinous Blight (Poison)
+		{1308207, "CASTBAR", "ME_ONLY_EMPHASIZE"}, -- Fixate (Fixate)
+		{1308194, "CASTBAR", "ME_ONLY_EMPHASIZE"}, -- Coiled Gallows (Web)
 	}
 end
 
@@ -84,8 +84,8 @@ end
 function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
-	activeArraxCastBarText = nil
-	activeKhalithCastBarText = nil
+	isArraxCastBarActive = false
+	activeKhalithCastBarSpellID = nil
 	activeStartCastBarIDByUnit = {}
 	lastCastStartByUnit = {}
 	activeChannelByUnit = {}
@@ -202,7 +202,7 @@ function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit, _, _, castBarID)
 		activeStartCastBarIDByUnit[unit] = nil
 		clearCastEntry(pendingCastBarID)
 	end
-	activeKhalithCastBarText = nil
+	activeKhalithCastBarSpellID = nil
 	khalithUnits[unit] = true
 	arraxUnits[unit] = nil
 	if not wasFixateHandled and ((prevFixate == 0 or now - prevFixate >= 20.0) or (castStart and now - castStart <= 2.0 and now - prevFixate >= 0.8)) then
@@ -323,9 +323,9 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 
 	local now = GetTime()
 	if castSpellID == 1292327 then
-		activeArraxCastBarText = nil
+		isArraxCastBarActive = false
 	elseif castSpellID == 1308194 or castSpellID == 1308207 then
-		activeKhalithCastBarText = nil
+		activeKhalithCastBarSpellID = nil
 		if castSpellID == 1308194 then
 			prevCoiledGallowsEnd = now
 		end
@@ -375,14 +375,14 @@ local function handleCastCancel(unit, castBarID)
 			if GetTime() - castStart < 1.85 then
 				prevDreadfulPierce = 0
 			end
-			if activeArraxCastBarText then
-				mod:StopCastBar(activeArraxCastBarText)
-				activeArraxCastBarText = nil
+			if isArraxCastBarActive then
+				mod:StopCastBar(1292327, 2)
+				isArraxCastBarActive = false
 			end
 		elseif castSpellID == 1308194 or castSpellID == 1308207 then
-			if activeKhalithCastBarText then
-				mod:StopCastBar(activeKhalithCastBarText)
-				activeKhalithCastBarText = nil
+			if activeKhalithCastBarSpellID then
+				mod:StopCastBar(activeKhalithCastBarSpellID, 2)
+				activeKhalithCastBarSpellID = nil
 			end
 		end
 	end
@@ -402,9 +402,9 @@ function mod:UNIT_HEALTH(_, unit)
 		isArraxDead = true
 		self:CancelCallback(1292328)
 		self:CancelCallback(26662)
-		if activeArraxCastBarText then
-			self:StopCastBar(activeArraxCastBarText)
-			activeArraxCastBarText = nil
+		if isArraxCastBarActive then
+			self:StopCastBar(1292327, 2)
+			isArraxCastBarActive = false
 		end
 		self:StopBar(CL.count:format(self:GetRename(1292327), dreadfulPierceCount))
 		self:StopBar(CL.count:format(self:GetRename(1292328), ruinousBlightCount))
@@ -417,9 +417,9 @@ function mod:UNIT_HEALTH(_, unit)
 	elseif khalithUnits[unit] and not isKhalithDead then
 		isKhalithDead = true
 		self:CancelCallback(1311115)
-		if activeKhalithCastBarText then
-			self:StopCastBar(activeKhalithCastBarText)
-			activeKhalithCastBarText = nil
+		if activeKhalithCastBarSpellID then
+			self:StopCastBar(activeKhalithCastBarSpellID, 2)
+			activeKhalithCastBarSpellID = nil
 		end
 		self:StopBar(CL.count:format(self:GetRename(1308207), fixateCount))
 		if not isArraxDead then
@@ -431,7 +431,7 @@ function mod:UNIT_HEALTH(_, unit)
 	end
 end
 
-function mod:DreadfulPierce(offset, unit)
+function mod:DreadfulPierce(offset, unit) -- Tank Hit
 	offset = offset or 0
 	local now = GetTime()
 	if prevDreadfulPierce > 0 and now - prevDreadfulPierce < 10 then return end
@@ -444,8 +444,8 @@ function mod:DreadfulPierce(offset, unit)
 	self:SecretTargetMessage(1292327, "purple", unit, dreadfulPierceText)
 	local remaining = 2 - offset
 	if remaining > 0.3 then
-		self:CastBar(1292327, remaining, dreadfulPierceText)
-		activeArraxCastBarText = dreadfulPierceText
+		self:CastBar(1292327, remaining, 2)
+		isArraxCastBarActive = true
 	end
 	dreadfulPierceCount = dreadfulPierceCount + 1
 	self:CDBar(1292327, {12.1 - offset, nil, 10}, CL.count:format(self:GetRename(1292327), dreadfulPierceCount))
@@ -472,7 +472,7 @@ function mod:DreadfulPierce(offset, unit)
 	end
 end
 
-function mod:RuinousBlightTimer()
+function mod:RuinousBlightTimer() -- Poison
 	if isArraxDead then return end
 	prevRuinousBlight = nextRuinousBlight
 	ruinousBlightCount = ruinousBlightCount + 1
@@ -484,7 +484,7 @@ function mod:RuinousBlightTimer()
 	end
 end
 
-function mod:Fixate(offset, unit)
+function mod:Fixate(offset, unit) -- Fixate
 	offset = offset or 0
 	local now = GetTime()
 	if prevFixate > 0 and now - prevFixate < 0.5 then return end
@@ -496,8 +496,8 @@ function mod:Fixate(offset, unit)
 	local castDuration = isKhalithEnraged and 0.17 or 1.0
 	local remaining = castDuration - offset
 	if remaining > 0.3 then
-		self:CastBar(1308207, remaining, fixateText)
-		activeKhalithCastBarText = fixateText
+		self:CastBar(1308207, remaining, 2)
+		activeKhalithCastBarSpellID = 1308207
 	end
 	fixateCount = fixateCount + 1
 	local cooldown = isKhalithEnraged and 20.17 or 21.0
@@ -505,7 +505,7 @@ function mod:Fixate(offset, unit)
 	self:PlaySound(1308207, "info")
 end
 
-function mod:CoiledGallows(offset, unit)
+function mod:CoiledGallows(offset, unit) -- Web
 	offset = offset or 0
 	local now = GetTime()
 	local castStart = now - offset
@@ -514,13 +514,12 @@ function mod:CoiledGallows(offset, unit)
 
 	self:StopBar(CL.count:format(self:GetRename(1308207), fixateCount))
 
-	local coiledGallowsText = CL.count:format(self:GetRename(1308194), coiledGallowsCount)
-	self:SecretTargetMessage(1308194, "red", unit, coiledGallowsText)
+	self:SecretTargetMessage(1308194, "red", unit, CL.count:format(self:GetRename(1308194), coiledGallowsCount))
 	local castDuration = isKhalithEnraged and 0.67 or 4
 	local remaining = castDuration - offset
 	if remaining > 0.3 then
-		self:CastBar(1308194, remaining, coiledGallowsText)
-		activeKhalithCastBarText = coiledGallowsText
+		self:CastBar(1308194, remaining, 2)
+		activeKhalithCastBarSpellID = 1308194
 	end
 	coiledGallowsCount = coiledGallowsCount + 1
 	self:PlaySound(1308194, "alarm")
