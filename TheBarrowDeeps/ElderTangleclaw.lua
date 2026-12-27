@@ -31,6 +31,7 @@ local pullTime = 0
 
 local L = mod:SetDefaultLocale({
 	bossName = "Elder Tangleclaw",
+	["1298801_icon"] = "ability_shaman_multitotemactivation", -- 1298801 has a gear icon (136243)
 })
 mod.displayName = L.bossName
 
@@ -75,7 +76,7 @@ function mod:OnEncounterStart()
 	pullTime = GetTime()
 
 	self:CDBar(1302131, 4.3, CL.count:format(self:GetRename(1302131), chainLightningCount)) -- Chain Lightning
-	self:CDBar(1298801, 13.0, CL.count:format(self:GetRename(1298801), summonTotemCount)) -- Summon Totem
+	self:CDBar(1298801, 13.0, CL.count:format(self:GetRename(1298801), summonTotemCount), L["1298801_icon"]) -- Summon Totem
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
@@ -212,8 +213,8 @@ function mod:SummonTotem() -- Totems
 
 	local summonTotemText = CL.count:format(self:GetRename(1298801), summonTotemCount)
 	self:StopBar(summonTotemText)
-	self:Message(1298801, "yellow", summonTotemText)
+	self:Message(1298801, "yellow", summonTotemText, L["1298801_icon"])
 	summonTotemCount = summonTotemCount + 1
-	self:CDBar(1298801, {42.4, nil, 15}, CL.count:format(self:GetRename(1298801), summonTotemCount))
+	self:CDBar(1298801, {42.4, nil, 15}, CL.count:format(self:GetRename(1298801), summonTotemCount), L["1298801_icon"])
 	self:PlaySound(1298801, "long")
 end

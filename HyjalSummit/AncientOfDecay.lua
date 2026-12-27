@@ -42,7 +42,7 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1258971, soundOnApplied = "alert", soundOnAppliedDose = "alert", dispel = "disease", isPlayerSource = true}, -- Mycosis
+	{1258971, soundOnApplied = "alert", soundOnAppliedDose = "alert", dispel = "disease", note = CL.disease, isPlayerSource = true}, -- Mycosis (Disease)
 	{1258753, soundOnApplied = "info", soundOnAppliedDose = "info", tip = CL.postDebuffNote:format(mod:SpellName(1258971)), isPlayerSource = true}, -- Spore-Scarred
 	{1258572, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Rotting Breath (Tank Debuff)
 })
@@ -162,5 +162,12 @@ function mod:Putrefaction(offset, isFallback) -- Explosions
 		local mycosisText = self:GetRename(1258747)
 		self:StopBar(mycosisText)
 		self:CDBar(1258747, {mycosisDelay, nil, 4}, mycosisText)
+	end
+
+	local rottingBreathDelay = 8.0 - offset
+	if rottingBreathDelay > 0 then
+		local rottingBreathText = self:GetRename(1258572)
+		self:StopBar(rottingBreathText)
+		self:CDBar(1258572, {rottingBreathDelay, nil, 6}, rottingBreathText)
 	end
 end

@@ -33,6 +33,7 @@ local prevSummonTears = 0
 
 local L = mod:SetDefaultLocale({
 	bossName = "Well of Sorrow",
+	["1293400_desc"] = 1293401, -- 1293400 has a broken description (<1293401>)
 })
 mod.displayName = L.bossName
 
@@ -149,13 +150,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		return
 	end
 
-	local staleCastBarID = next(activeCast.units)
-	if staleCastBarID then
-		activeCastBarSpellID = nil
-		clearCastEntry(staleCastBarID, true)
-	end
-
-	castCollector[castBarID] = now
+	castCollector = { [castBarID] = now }
 	activeCast = { start = now, units = { [castBarID] = unit } }
 	activeCastBarSpellID = nil
 

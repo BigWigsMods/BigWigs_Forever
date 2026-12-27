@@ -42,6 +42,7 @@ BigWigsAPI.SetBossModuleLocale("Sylvestris and Stormwraith", {
 
 BigWigsAPI.SetBossModuleLocale("Council of Thorns", {
 	bossName = "荆棘议会",
+	--baelin = "Baelin",
 })
 
 BigWigsAPI.SetBossModuleLocale("Nythus the Dreambound", {

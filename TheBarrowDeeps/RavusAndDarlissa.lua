@@ -26,7 +26,6 @@ local prevPassionNovaWave = 0
 local prevPassionNovaAlert = 0
 local prevPrimalAttraction = 0
 local nextOutWithABangTime = 0
-local nextPrimalAttractionTime = 0
 local pullTime = 0
 
 --------------------------------------------------------------------------------
@@ -54,7 +53,7 @@ mod:SetRenames({
 
 mod:SetAuraData({
 	{1292397, 1292407, soundOnApplied = "warning", note = CL.bomb}, -- Out With a Bang (Bomb)
-	{1292412, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Wicked Discharge
+	{1292412, soundOnApplied = "underyou", note = CL.pools, tip = CL.debuffUnderYouNote}, -- Wicked Discharge (Pools)
 	{1292375, 1292376, soundOnApplied = "alarm", note = CL.mind_control, mechanic = "charmed"}, -- Primal Attraction (Mind Control), 1292375 first because 1292376 has no description
 })
 
@@ -84,7 +83,6 @@ function mod:OnEncounterStart()
 	local now = GetTime()
 	pullTime = now
 	nextOutWithABangTime = now + 15.65
-	nextPrimalAttractionTime = now + 25.4
 
 	self:CDBar(1293180, {15.4, nil, 7}, CL.count:format(self:GetRename(1293180), passionNovaCount)) -- Passion Nova
 
@@ -92,7 +90,6 @@ function mod:OnEncounterStart()
 	self:ScheduleCallbackAt(1292397, nextOutWithABangTime, function() self:OutWithABangTimer() end)
 
 	self:CDBar(1292375, 25.0, CL.count:format(self:GetRename(1292375), primalAttractionCount)) -- Primal Attraction
-	self:ScheduleCallbackAt(1292375, nextPrimalAttractionTime + 2.5, function() self:PrimalAttractionFallback() end)
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
@@ -181,7 +178,7 @@ function mod:CHAT_MSG_MONSTER_YELL()
 		or (prevPrimalAttraction > 0 and now - prevPrimalAttraction >= 39.5)
 	if not inPrimalAttractionWindow then return end
 
-	self:PrimalAttraction(0.1, false)
+	self:PrimalAttraction(0.1)
 end
 
 function mod:PassionNova()
@@ -214,14 +211,13 @@ function mod:OutWithABangTimer() -- Bombs
 	end
 end
 
-function mod:PrimalAttraction(offset, isFallback) -- Mind Control
+function mod:PrimalAttraction(offset) -- Mind Control
 	offset = offset or 0
 	local now = GetTime()
 	if prevPrimalAttraction > 0 and now - prevPrimalAttraction < 35 then return end
 	prevPrimalAttraction = now - offset
-	self:CancelCallback(1292375)
 
-	if not isFallback and primalAttractionCount == 1 and outWithABangCount == 2 then
+	if primalAttractionCount == 1 and outWithABangCount == 2 then
 		nextOutWithABangTime = prevPrimalAttraction + 20.67
 		local remaining = nextOutWithABangTime - now
 		if remaining > 0 then
@@ -234,13 +230,5 @@ function mod:PrimalAttraction(offset, isFallback) -- Mind Control
 
 	self:StopBar(CL.count:format(self:GetRename(1292375), primalAttractionCount))
 	primalAttractionCount = primalAttractionCount + 1
-	nextPrimalAttractionTime = prevPrimalAttraction + 40.15
 	self:CDBar(1292375, 40.0 - offset, CL.count:format(self:GetRename(1292375), primalAttractionCount))
-	self:ScheduleCallbackAt(1292375, nextPrimalAttractionTime + 2.5, function() self:PrimalAttractionFallback() end)
-end
-
-function mod:PrimalAttractionFallback() -- Mind Control
-	local now = GetTime()
-	local elapsed = now - nextPrimalAttractionTime
-	self:PrimalAttraction(elapsed, true)
 end

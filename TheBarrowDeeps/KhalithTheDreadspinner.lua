@@ -33,7 +33,6 @@ local nextRuinousBlight = 0
 local prevFixate = 0
 local prevFixateChannelStart = 0
 local prevCoiledGallows = 0
-local prevCoiledGallowsEnd = 0
 local isArraxDead = false
 local isKhalithDead = false
 local isKhalithEnraged = false
@@ -101,7 +100,6 @@ function mod:OnEncounterStart()
 	prevFixate = 0
 	prevFixateChannelStart = 0
 	prevCoiledGallows = 0
-	prevCoiledGallowsEnd = 0
 	isArraxDead = false
 	isKhalithDead = false
 	isKhalithEnraged = false
@@ -230,6 +228,8 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 			local prevCastBarID = activeStartCastBarIDByUnit[unit]
 			if prevCastBarID then
 				castSpellIDs[castBarID] = castSpellIDs[prevCastBarID]
+				castCollector[prevCastBarID] = nil
+				castSpellIDs[prevCastBarID] = nil
 				self:CancelCallback(prevCastBarID)
 			end
 			activeStartCastBarIDByUnit[unit] = castBarID
@@ -272,7 +272,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	local channelStop = prevFixateChannelStopByUnit[unit]
 	prevFixateChannelStopByUnit[unit] = nil
-	if (prevFixate == 0 and now - pullTime < 5.0) or (channelStop and now - channelStop < 0.5) or (khalithUnits[unit] and prevCoiledGallowsEnd > 0 and now - prevCoiledGallowsEnd < 1.8) then
+	if (prevFixate == 0 and now - pullTime < 5.0) or (channelStop and now - channelStop < 0.5) or khalithUnits[unit] then
 		khalithUnits[unit] = true
 		arraxUnits[unit] = nil
 		castSpellIDs[castBarID] = 1308207
@@ -280,14 +280,14 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		return
 	end
 
-	if not khalithUnits[unit] and isKhalithChanneling() then
+	if isKhalithChanneling() then
 		arraxUnits[unit] = true
 		castSpellIDs[castBarID] = 1292327
 		self:DreadfulPierce(0, unit)
 		return
 	end
 
-	local checkDelay = (khalithUnits[unit] or isArraxDead or (prevDreadfulPierce > 0 and now - prevDreadfulPierce < 11.5)) and 1.3 or 2.3
+	local checkDelay = (isArraxDead or (prevDreadfulPierce > 0 and now - prevDreadfulPierce < 11.5)) and 1.3 or 2.3
 	self:ScheduleCallback(castBarID, checkDelay, function() self:CheckCoiledGallows(castBarID, unit) end)
 end
 
@@ -326,9 +326,6 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 		isArraxCastBarActive = false
 	elseif castSpellID == 1308194 or castSpellID == 1308207 then
 		activeKhalithCastBarSpellID = nil
-		if castSpellID == 1308194 then
-			prevCoiledGallowsEnd = now
-		end
 	end
 
 	local castDuration = now - castStart
@@ -340,7 +337,6 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if castDuration >= 2.3 then
 		khalithUnits[unit] = true
 		arraxUnits[unit] = nil
-		prevCoiledGallowsEnd = now
 		if prevCoiledGallows == 0 or castStart - prevCoiledGallows > 0.8 then
 			self:CoiledGallows(castDuration, unit)
 		end
@@ -352,7 +348,6 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 		khalithUnits[unit] = true
 		arraxUnits[unit] = nil
 		isKhalithEnraged = true
-		prevCoiledGallowsEnd = now
 		if prevCoiledGallows == 0 or castStart - prevCoiledGallows > 0.8 then
 			self:CoiledGallows(castDuration, unit)
 		end

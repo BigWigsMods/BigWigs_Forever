@@ -15,7 +15,6 @@ mod:SetAllowWin(true)
 local RAID_TARGET_POLL_CALLBACK_ID = 1
 
 local castCollector = {}
-local castSpellIDs = {}
 local activeCast = {
 	start = nil,
 	units = {},
@@ -42,8 +41,9 @@ local lastArcaneCascadeStopTime = 0
 local lastArcaneCascadeStartTime = 0
 local lastPendingInexorableAdvanceYellTime = 0
 local lastExtraRunicTempestTime = 0
-local inexorableAdvanceBarMaxTime = 44.8
+local inexorableAdvanceBarMaxTime = 42.2
 local runicTempestBarMaxTime = 25.1
+local isOpenPortalTriggered = false
 
 --------------------------------------------------------------------------------
 -- Localization
@@ -51,6 +51,7 @@ local runicTempestBarMaxTime = 25.1
 
 local L = mod:SetDefaultLocale({
 	bossName = "Del'lynar Songwood",
+	["1296945_icon"] = 1297898, -- 1296945 has a gear icon (136243)
 })
 mod.displayName = L.bossName
 
@@ -61,7 +62,8 @@ mod.displayName = L.bossName
 mod:SetRenames({
 	[1295752] = {CL.orb, CL.cast:format(CL.orb), notes = {CL.generalNote, CL.castTimerNote}, original = {1295752, CL.cast:format(mod:SpellName(1295752))}}, -- Arcane Orb (Orb)
 	[1296873] = {1296873}, -- Runic Tempest
-	[1297898] = {CL.teleport}, -- Inexorable Advance (Teleport)
+	[1296945] = {CL.teleport}, -- Inexorable Advance (Teleport)
+	[1297971] = {CL.you_win or "You win", notes = {CL.timerNote}}, -- Open Portal (You win)
 })
 
 --------------------------------------------------------------------------------
@@ -70,15 +72,17 @@ mod:SetRenames({
 
 mod:SetAuraData({
 	{1295651, soundOnApplied = "warning"}, -- Runic Tempest
-	{1297904, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Overflowing Mana
+	{1297904, soundOnApplied = "underyou", note = CL.pools, tip = CL.debuffUnderYouNote}, -- Overflowing Mana (Pools)
 	{1298674, soundOnApplied = "info", tip = CL.debuffHitByCastNote:format(mod:SpellName(1295752))}, -- Arcane Vulnerability
+	{1297966, soundOnApplied = "none", mechanic = "stunned"}, -- Time Stop
 })
 
 function mod:GetOptions()
 	return {
 		{1295752, "CASTBAR", "ME_ONLY_EMPHASIZE"}, -- Arcane Orb (Orb)
 		1296873, -- Runic Tempest
-		1297898, -- Inexorable Advance (Teleport), using 1297898 for icon instead of 1296945
+		1296945, -- Inexorable Advance (Teleport)
+		1297971, -- Open Portal (You win)
 	}
 end
 
@@ -108,7 +112,6 @@ end
 
 function mod:OnEncounterStart()
 	castCollector = {}
-	castSpellIDs = {}
 	activeCast = { units = {} }
 	isArcaneOrbCastBarActive = false
 	availableBossUnits = {}
@@ -125,12 +128,13 @@ function mod:OnEncounterStart()
 	lastArcaneCascadeStartTime = 0
 	lastPendingInexorableAdvanceYellTime = 0
 	lastExtraRunicTempestTime = 0
-	inexorableAdvanceBarMaxTime = 44.8
+	inexorableAdvanceBarMaxTime = 42.2
 	runicTempestBarMaxTime = 25.1
+	isOpenPortalTriggered = false
 
 	self:CDBar(1295752, 18.0, CL.count:format(self:GetRename(1295752), arcaneOrbCount)) -- Arcane Orb
 	self:Bar(1296873, 25.1, CL.count:format(self:GetRename(1296873), runicTempestCount)) -- Runic Tempest
-	self:CDBar(1297898, 44.8, CL.count:format(self:GetRename(1297898), inexorableAdvanceCount)) -- Inexorable Advance
+	self:CDBar(1296945, 42.2, CL.count:format(self:GetRename(1296945), inexorableAdvanceCount), L["1296945_icon"]) -- Inexorable Advance
 
 	scanRaidTargets()
 
@@ -155,7 +159,6 @@ local function getActiveCastUnit()
 		end
 		activeCast.units[trackedCastBarID] = nil
 		castCollector[trackedCastBarID] = nil
-		castSpellIDs[trackedCastBarID] = nil
 	end
 	activeCast = { units = {} }
 	return nil
@@ -165,7 +168,6 @@ local function clearCastEntry(castBarID)
 	if not castBarID then return end
 	local castStart = castCollector[castBarID]
 	castCollector[castBarID] = nil
-	castSpellIDs[castBarID] = nil
 	activeCast.units[castBarID] = nil
 	if castStart and activeCast.start == castStart then
 		if getActiveCastUnit() then
@@ -176,14 +178,7 @@ local function clearCastEntry(castBarID)
 			isArcaneOrbCastBarActive = false
 		end
 		castCollector = {}
-		castSpellIDs = {}
 	end
-end
-
-local function stopEncounterBars()
-	mod:StopBar(CL.count:format(mod:GetRename(1295752), arcaneOrbCount))
-	mod:StopBar(CL.count:format(mod:GetRename(1296873), runicTempestCount))
-	mod:StopBar(CL.count:format(mod:GetRename(1297898), inexorableAdvanceCount))
 end
 
 local function handleBossCastStart(now, offset, unit)
@@ -194,7 +189,7 @@ local function handleBossCastStart(now, offset, unit)
 			return 1295752
 		end
 	else
-		stopEncounterBars()
+		mod:OpenPortal(offset)
 		return 1297971
 	end
 	return nil
@@ -207,7 +202,6 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	if not castGUID then
 		if activeCast.start and now - activeCast.start < 4.5 then
 			castCollector[castBarID] = activeCast.start
-			castSpellIDs[castBarID] = activeCast.spellID
 			activeCast.units[castBarID] = unit
 		elseif polledBoss.castStart and now - polledBoss.castStart < 4.5 then
 			activeCast = {
@@ -216,7 +210,6 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 				spellID = polledBoss.castSpellID,
 			}
 			castCollector = { [castBarID] = polledBoss.castStart }
-			castSpellIDs = { [castBarID] = polledBoss.castSpellID }
 			polledBoss.castStart = nil
 			polledBoss.castSpellID = nil
 		end
@@ -225,7 +218,6 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	if activeCast.start and now - activeCast.start < 0.8 then
 		castCollector[castBarID] = activeCast.start
-		castSpellIDs[castBarID] = activeCast.spellID
 		activeCast.units[castBarID] = unit
 		return
 	end
@@ -237,7 +229,6 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 			spellID = polledBoss.castSpellID,
 		}
 		castCollector = { [castBarID] = polledBoss.castStart }
-		castSpellIDs = { [castBarID] = polledBoss.castSpellID }
 		polledBoss.castStart = nil
 		polledBoss.castSpellID = nil
 		return
@@ -251,28 +242,17 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	}
 	isArcaneOrbCastBarActive = false
 	castCollector = { [castBarID] = now }
-	castSpellIDs = {}
 
 	local castSpellID = handleBossCastStart(now, 0, unit)
 	activeCast.spellID = castSpellID
-	castSpellIDs[castBarID] = castSpellID
 end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
-	local castStart = castCollector[castBarID]
-	if not castStart then return end
-	local castSpellID = castSpellIDs[castBarID]
+	if not castCollector[castBarID] then return end
 	activeCast = { units = {} }
 	isArcaneOrbCastBarActive = false
 	castCollector = {}
-	castSpellIDs = {}
-	if castSpellID then return end
-
-	local castDuration = GetTime() - castStart
-	if castDuration >= 2.8 and castDuration < 4.2 and UnitSpellTargetName(unit) ~= nil then
-		self:ArcaneOrb(castDuration, unit)
-	end
 end
 
 function mod:UNIT_SPELLCAST_STOP(_, _, _, _, castBarID)
@@ -291,7 +271,7 @@ function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit)
 	if arcaneOrbInCycle == 2 and prevArcaneOrb > 0 and now - prevArcaneOrb >= 6.0 and now - prevArcaneOrb <= 9.5 and lastArcaneCascadeStopTime > 0 and now - lastArcaneCascadeStopTime >= 0.5 and now - lastArcaneCascadeStopTime <= 1.8 then
 		runicTempestCount = runicTempestCount + 1
 		lastExtraRunicTempestTime = now
-		self:CDBar(1297898, {3.8, inexorableAdvanceBarMaxTime}, CL.count:format(self:GetRename(1297898), inexorableAdvanceCount))
+		self:CDBar(1296945, {3.8, inexorableAdvanceBarMaxTime}, CL.count:format(self:GetRename(1296945), inexorableAdvanceCount), L["1296945_icon"])
 	end
 end
 
@@ -390,16 +370,10 @@ function mod:PollRaidTargets()
 			else
 				polledBoss.ignoredCastBarID = nil
 				if polledBoss.castStart then
-					local castDuration = (now - 0.1) - polledBoss.castStart
-					local elapsedFromStart = now - polledBoss.castStart
-					local castSpellID = polledBoss.castSpellID
 					polledBoss.castStart = nil
 					polledBoss.castBarID = nil
 					polledBoss.castSpellID = nil
 					isArcaneOrbCastBarActive = false
-					if not castSpellID and castDuration >= 2.8 and castDuration < 4.2 and UnitSpellTargetName(polledBoss.unit) ~= nil then
-						self:ArcaneOrb(elapsedFromStart, polledBoss.unit)
-					end
 				end
 			end
 		end
@@ -441,7 +415,7 @@ function mod:ArcaneOrb(offset, unit) -- Orb
 		hasPendingRunicTempest = true
 		self:CDBar(1295752, 20.2 - offset, CL.count:format(self:GetRename(1295752), arcaneOrbCount))
 		self:Bar(1296873, {5.6 - offset, runicTempestBarMaxTime}, CL.count:format(self:GetRename(1296873), runicTempestCount))
-		self:CDBar(1297898, {25.5 - offset, inexorableAdvanceBarMaxTime}, CL.count:format(self:GetRename(1297898), inexorableAdvanceCount))
+		self:CDBar(1296945, {21.8 - offset, inexorableAdvanceBarMaxTime}, CL.count:format(self:GetRename(1296945), inexorableAdvanceCount), L["1296945_icon"])
 	else
 		arcaneOrbInCycle = 2
 		if hasPendingRunicTempest then
@@ -449,7 +423,7 @@ function mod:ArcaneOrb(offset, unit) -- Orb
 			hasPendingRunicTempest = false
 		end
 		self:CDBar(1295752, 37.4 - offset, CL.count:format(self:GetRename(1295752), arcaneOrbCount))
-		self:CDBar(1297898, {5.2 - offset, inexorableAdvanceBarMaxTime}, CL.count:format(self:GetRename(1297898), inexorableAdvanceCount))
+		self:CDBar(1296945, {5.2 - offset, inexorableAdvanceBarMaxTime}, CL.count:format(self:GetRename(1296945), inexorableAdvanceCount), L["1296945_icon"])
 	end
 end
 
@@ -472,10 +446,10 @@ function mod:InexorableAdvance(offset) -- Teleport
 		hasPendingRunicTempest = false
 	end
 
-	local inexorableAdvanceText = CL.count:format(self:GetRename(1297898), inexorableAdvanceCount)
+	local inexorableAdvanceText = CL.count:format(self:GetRename(1296945), inexorableAdvanceCount)
 	self:StopBar(inexorableAdvanceText)
-	self:Message(1297898, "orange", inexorableAdvanceText)
-	self:PlaySound(1297898, "long")
+	self:Message(1296945, "orange", inexorableAdvanceText, L["1296945_icon"])
+	self:PlaySound(1296945, "long")
 	inexorableAdvanceCount = inexorableAdvanceCount + 1
 
 	local nextArcaneOrbCooldown = 31.4 - offset
@@ -483,5 +457,14 @@ function mod:InexorableAdvance(offset) -- Teleport
 	runicTempestBarMaxTime = 38.6
 	self:Bar(1296873, 38.6 - offset, CL.count:format(self:GetRename(1296873), runicTempestCount))
 	inexorableAdvanceBarMaxTime = 55.6
-	self:CDBar(1297898, 55.6 - offset, CL.count:format(self:GetRename(1297898), inexorableAdvanceCount))
+	self:CDBar(1296945, 55.6 - offset, CL.count:format(self:GetRename(1296945), inexorableAdvanceCount), L["1296945_icon"])
+end
+
+function mod:OpenPortal(offset) -- You win
+	if isOpenPortalTriggered then return end
+	isOpenPortalTriggered = true
+	self:StopBar(CL.count:format(self:GetRename(1295752), arcaneOrbCount))
+	self:StopBar(CL.count:format(self:GetRename(1296873), runicTempestCount))
+	self:StopBar(CL.count:format(self:GetRename(1296945), inexorableAdvanceCount))
+	self:CDBar(1297971, 8.4 - (offset or 0), self:GetRename(1297971))
 end

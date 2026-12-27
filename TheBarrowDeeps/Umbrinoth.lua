@@ -54,7 +54,7 @@ local pullTime = 0
 local deadGroupUnits = {}
 local lastPlayerDeathTime = 0
 local lastMarksOfTheLegionYellTime = 0
-local isLastMarksConfirmedByYell = false
+local isLastMarksOfTheLegionConfirmedByYell = false
 local hasTriggeredMightOfTheLegion = false
 
 --------------------------------------------------------------------------------
@@ -103,9 +103,9 @@ mod:SetAuraData({
 	{1295687, soundOnApplied = "none", soundOnAppliedDose = "none", tip = CL.debuffHitByCastNote:format(mod:SpellName(1295903))}, -- Infernal Slash
 	{1295704, soundOnApplied = "warning", dispel = "curse", note = CL.bomb}, -- Mark of Doom (Bomb)
 	{1295767, soundOnApplied = "warning", dispel = "magic", note = CL.pools}, -- Mark of Chaos (Pools)
-	{1295809, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Mark of Chaos
+	{1295809, soundOnApplied = "underyou", note = CL.pools, tip = CL.debuffUnderYouNote}, -- Mark of Chaos (Pools)
 	{1295722, soundOnApplied = "none", tip = CL.debuffGroupAfterCastNote:format(mod:SpellName(1295719))}, -- Rain of Chaos
-	{1295983, soundOnApplied = "warning", mechanic = "stunned"}, -- Cave In
+	{1295983, soundOnApplied = "warning", mechanic = "stunned", tip = CL.debuffGroupAfterCastNote:format(mod:SpellName(1295983))}, -- Cave In
 })
 
 function mod:GetOptions()
@@ -179,7 +179,7 @@ function mod:OnEncounterStart()
 	end
 	lastPlayerDeathTime = 0
 	lastMarksOfTheLegionYellTime = 0
-	isLastMarksConfirmedByYell = false
+	isLastMarksOfTheLegionConfirmedByYell = false
 	hasTriggeredMightOfTheLegion = false
 	nextInfernalSlashTime = now + 10.0
 	nextMarksOfTheLegionTime = now + 15.6
@@ -288,7 +288,7 @@ local function extendMarksOfTheLegionBar(castStart, lockEnd, now)
 				mod:Bar(1296016, {remaining, maxTime}, CL.count:format(mod:GetRename(1296016), marksOfTheLegionCount))
 				mod:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime, function() mod:MarksOfTheLegionTimer() end)
 			end
-		elseif not isLastMarksConfirmedByYell and prevMarksOfTheLegionTime > 0 and prevMarksOfTheLegionTime >= castStart - 0.4 and prevMarksOfTheLegionTime < lockEnd then
+		elseif not isLastMarksOfTheLegionConfirmedByYell and prevMarksOfTheLegionTime > 0 and prevMarksOfTheLegionTime >= castStart - 0.4 and prevMarksOfTheLegionTime < lockEnd then
 			prevMarksOfTheLegionTime = lockEnd
 			nextMarksOfTheLegionTime = prevMarksOfTheLegionTime + 40.12
 			local remaining = nextMarksOfTheLegionTime - now
@@ -304,6 +304,9 @@ local function handleBossCastStart(now, offset, unit)
 	if UnitSpellTargetName(unit) ~= nil then
 		mod:InfernalSlash(offset, unit)
 		return 1295903
+	elseif prevCaveIn > 0 then
+		mod:RainOfChaos(offset)
+		return 1295719
 	elseif now < nextRainOfChaosTime - 2.0 then
 		if netherTearCount <= 3 then
 			mod:NetherTear(offset)
@@ -771,7 +774,7 @@ end
 
 function mod:MarksOfTheLegionTimer() -- Marks
 	prevMarksOfTheLegionTime = nextMarksOfTheLegionTime
-	isLastMarksConfirmedByYell = false
+	isLastMarksOfTheLegionConfirmedByYell = false
 	marksOfTheLegionCount = marksOfTheLegionCount + 1
 	nextMarksOfTheLegionTime = prevMarksOfTheLegionTime + 40.12
 	local remaining = nextMarksOfTheLegionTime - GetTime()
@@ -783,7 +786,7 @@ end
 
 function mod:MarksOfTheLegionYell(now) -- Marks
 	local castTime = now - 0.12
-	isLastMarksConfirmedByYell = true
+	isLastMarksOfTheLegionConfirmedByYell = true
 	if prevMarksOfTheLegionTime > 0 and castTime - prevMarksOfTheLegionTime < 15 then
 		prevMarksOfTheLegionTime = castTime
 		nextMarksOfTheLegionTime = castTime + 40.12

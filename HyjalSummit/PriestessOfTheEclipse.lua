@@ -16,7 +16,6 @@ mod:SetStage(1)
 local STAGE1_CALLBACK_ID = 1
 local STAGE2_CALLBACK_ID = 2
 local RAID_TARGET_POLL_CALLBACK_ID = 3
-local BOSS_CAST_CHECK_CALLBACK_ID = 4
 
 local castCollector = {}
 local castSpellIDs = {}
@@ -87,13 +86,13 @@ mod.displayName = L.bossName
 
 mod:SetRenames({
 	["stages"] = {CL.stage:format(1), CL.stage:format(2), original = false, notes = {CL.stage:format(1), CL.stage:format(2)}}, -- Stages
-	[1271351] = {CL.marks}, -- Lunar Mark (Marks)
-	[1270650] = {CL.tank_bomb}, -- Lunar Fire (Tank Bomb)
+	[1271351] = {CL.marks, CL.cast:format(CL.marks), notes = {CL.generalNote, CL.castTimerNote}, original = {1271351, CL.cast:format(mod:SpellName(1271351))}}, -- Lunar Mark (Marks)
+	[1270650] = {CL.tank_bomb, CL.cast:format(CL.tank_bomb), notes = {CL.generalNote, CL.castTimerNote}, original = {1270650, CL.cast:format(mod:SpellName(1270650))}}, -- Lunar Fire (Tank Bomb)
 	[1286114] = {1286114, CL.cast:format(mod:SpellName(1286114)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Starfall
 	[1271632] = {1271632, CL.cast:format(mod:SpellName(1271632)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Astral Bulwark
 	[1288388] = {CL.knockbacks, CL.cast:format(CL.knockbacks), notes = {CL.generalNote, CL.castTimerNote}, original = {1288388, CL.cast:format(mod:SpellName(1288388))}}, -- Lunar Cascade (Knockbacks)
-	[1271352] = {CL.marks}, -- Umbral Mark (Marks)
-	[1270651] = {CL.tank_bomb}, -- Umbral Fire (Tank Bomb)
+	[1271352] = {CL.marks, CL.cast:format(CL.marks), notes = {CL.generalNote, CL.castTimerNote}, original = {1271352, CL.cast:format(mod:SpellName(1271352))}}, -- Umbral Mark (Marks)
+	[1270651] = {CL.tank_bomb, CL.cast:format(CL.tank_bomb), notes = {CL.generalNote, CL.castTimerNote}, original = {1270651, CL.cast:format(mod:SpellName(1270651))}}, -- Umbral Fire (Tank Bomb)
 	[1293989] = {CL.pull_in, CL.cast:format(CL.pull_in), notes = {CL.generalNote, CL.castTimerNote}, original = {1293989, CL.cast:format(mod:SpellName(1293989))}}, -- Singularity (Pull In)
 })
 
@@ -102,27 +101,27 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1271351, soundOnApplied = "warning", dispel = "magic"}, -- Lunar Mark
-	{1271352, soundOnApplied = "warning", dispel = "magic"}, -- Umbral Mark
-	{1270650, soundOnApplied = "warning", dispel = "magic", note = CL.tank_debuff}, -- Lunar Fire (Tank Debuff)
-	{1270651, soundOnApplied = "warning", dispel = "magic", note = CL.tank_debuff}, -- Umbral Fire (Tank Debuff)
-	{1271414, soundOnApplied = "underyou", soundOnAppliedDose = "none", mechanic = "snared"}, -- Collapsing Star
-	{1294914, soundOnApplied = "underyou", soundOnAppliedDose = "none", mechanic = "snared"}, -- Umbral Collapse
-	{1293991, soundOnApplied = "alarm"}, -- Singularity
+	{1271351, soundOnApplied = "warning", dispel = "magic", tip = CL.debuffPossibleAfterCastNote:format(mod:SpellName(1271351))}, -- Lunar Mark
+	{1271352, soundOnApplied = "warning", dispel = "magic", tip = CL.debuffPossibleAfterCastNote:format(mod:SpellName(1271352))}, -- Umbral Mark
+	{1270650, soundOnApplied = "warning", dispel = "magic", note = CL.tank_debuff, tip = CL.debuffTankAfterCastNote:format(mod:SpellName(1270650))}, -- Lunar Fire (Tank Debuff)
+	{1270651, soundOnApplied = "warning", dispel = "magic", note = CL.tank_debuff, tip = CL.debuffTankAfterCastNote:format(mod:SpellName(1270651))}, -- Umbral Fire (Tank Debuff)
+	{1271414, soundOnApplied = "underyou", soundOnAppliedDose = "none", mechanic = "snared", note = CL.pools, tip = CL.debuffUnderYouNote}, -- Collapsing Star (Pools)
+	{1294914, soundOnApplied = "underyou", soundOnAppliedDose = "none", mechanic = "snared", note = CL.pools, tip = CL.debuffUnderYouNote}, -- Umbral Collapse (Pools)
+	{1293991, soundOnApplied = "alarm", note = CL.pull_in, tip = CL.debuffGroupAfterCastNote:format(mod:SpellName(1293989))}, -- Singularity (Pull In)
 })
 
 function mod:GetOptions()
 	return {
 		"stages",
 		-- Stage 1
-		1271351, -- Lunar Mark (Marks)
-		{1270650, "TANK_HEALER", "ME_ONLY_EMPHASIZE"}, -- Lunar Fire (Tank Bomb)
+		{1271351, "CASTBAR"}, -- Lunar Mark (Marks)
+		{1270650, "TANK_HEALER", "ME_ONLY_EMPHASIZE", "CASTBAR"}, -- Lunar Fire (Tank Bomb)
 		{1286114, "CASTBAR"}, -- Starfall
 		{1271632, "CASTBAR"}, -- Astral Bulwark
 		{1288388, "CASTBAR"}, -- Lunar Cascade (Knockbacks)
 		-- Stage 2
-		1271352, -- Umbral Mark (Marks)
-		{1270651, "TANK_HEALER", "ME_ONLY_EMPHASIZE"}, -- Umbral Fire (Tank Bomb)
+		{1271352, "CASTBAR"}, -- Umbral Mark (Marks)
+		{1270651, "TANK_HEALER", "ME_ONLY_EMPHASIZE", "CASTBAR"}, -- Umbral Fire (Tank Bomb)
 		{1293989, "CASTBAR"}, -- Singularity (Pull In)
 	}, {
 		[1271351] = CL.stage:format(1),
@@ -250,7 +249,6 @@ local function clearCastEntry(castBarID)
 		if getActiveCastUnit() then
 			return
 		end
-		mod:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 		castCollector = {}
 		castSpellIDs = {}
 		if activeCastBarSpellID then
@@ -273,29 +271,6 @@ local function clearCastEntry(castBarID)
 	end
 end
 
-local function checkOverlapStarfall()
-	local castUnit = getActiveCastUnit()
-	if castUnit and activeCast.start and not activeCast.spellID then
-		if mod:GetStage() == 1 and timers.starfallInStage == 1 then
-			local checkNow = GetTime()
-			local elapsedOffset = checkNow - activeCast.start
-			activeCast.spellID = 1286114
-			for trackedCastBarID in next, activeCast.units do
-				castSpellIDs[trackedCastBarID] = 1286114
-			end
-			mod:Starfall(elapsedOffset)
-		end
-	elseif polledBoss.unit and polledBoss.castStart and not polledBoss.castSpellID then
-		local currentCastBarID = mod:UnitCastBarID(polledBoss.unit)
-		if currentCastBarID and currentCastBarID == polledBoss.castBarID and mod:GetStage() == 1 and timers.starfallInStage == 1 then
-			local checkNow = GetTime()
-			local elapsedOffset = checkNow - polledBoss.castStart
-			polledBoss.castSpellID = 1286114
-			mod:Starfall(elapsedOffset)
-		end
-	end
-end
-
 local function onBossCastStart(now, offset, unit)
 	local castTime = now - offset
 	local hasSpellTarget = UnitSpellTargetName(unit) ~= nil
@@ -313,9 +288,6 @@ local function onBossCastStart(now, offset, unit)
 		elseif not hasSpellTarget and timers.starfallInStage == 0 and elapsed >= 16.0 and elapsed < 24.0 then
 			mod:Starfall(offset)
 			return 1286114
-		elseif not hasSpellTarget and timers.starfallInStage == 1 and timers.lunarMarkInStage == 1 and castTime - timers.prevStarfall >= 17.2 and castTime - timers.prevLunarMark >= 20.5 then
-			mod:ScheduleCallback(BOSS_CAST_CHECK_CALLBACK_ID, 1.75 - offset, checkOverlapStarfall)
-			return nil
 		elseif not hasSpellTarget and timers.starfallInStage >= 1 and timers.starfallInStage < 3 and castTime - timers.prevStarfall >= 17.3 then
 			mod:Starfall(offset)
 			return 1286114
@@ -329,6 +301,10 @@ local function onBossCastStart(now, offset, unit)
 			timers.prevLunarFire = castTime
 			timers.isPrevLunarFireFallback = false
 			mod:SecretTargetMessage(1270650, "purple", unit, CL.count:format(mod:GetRename(1270650), timers.lunarFireCount - 1))
+			if offset < 1.2 then
+				mod:CastBar(1270650, 1.5 - offset, 2)
+				activeCastBarSpellID = 1270650
+			end
 			if timers.lunarFireInStage < 2 then
 				mod:Bar(1270650, {31.6 - offset, 31.6}, CL.count:format(mod:GetRename(1270650), timers.lunarFireCount))
 				mod:ScheduleCallback(1270650, 35.0 - offset, function() mod:LunarFire(3.4, true) end)
@@ -337,6 +313,10 @@ local function onBossCastStart(now, offset, unit)
 		elseif not hasSpellTarget and timers.isPrevLunarMarkFallback and timers.lunarMarkInStage <= 3 and castTime - timers.prevLunarMark < 4.0 then
 			timers.prevLunarMark = castTime
 			timers.isPrevLunarMarkFallback = false
+			if offset < 1.2 then
+				mod:CastBar(1271351, 1.5 - offset, 2)
+				activeCastBarSpellID = 1271351
+			end
 			if timers.lunarMarkInStage < 3 then
 				local cooldownSeconds = timers.lunarMarkInStage == 1 and 21.9 or 24.3
 				local fallbackSeconds = timers.lunarMarkInStage == 1 and 27.0 or 26.5
@@ -347,6 +327,10 @@ local function onBossCastStart(now, offset, unit)
 		elseif not hasSpellTarget and timers.isPrevStarfallFallback and timers.starfallInStage <= 3 and castTime - timers.prevStarfall < 4.0 then
 			timers.prevStarfall = castTime
 			timers.isPrevStarfallFallback = false
+			if offset < 2 then
+				mod:CastBar(1286114, 2.5 - offset, 2)
+				activeCastBarSpellID = 1286114
+			end
 			if timers.starfallInStage < 3 then
 				mod:Bar(1286114, {18.2 - offset, 18.2}, CL.count:format(mod:GetRename(1286114), timers.starfallCount))
 				mod:ScheduleCallback(1286114, 20.5 - offset, function() mod:Starfall(2.3, true) end)
@@ -367,6 +351,10 @@ local function onBossCastStart(now, offset, unit)
 		elseif not hasSpellTarget and timers.isPrevUmbralMarkFallback and timers.umbralMarkInStage <= 2 and castTime - timers.prevUmbralMark < 4.0 then
 			timers.prevUmbralMark = castTime
 			timers.isPrevUmbralMarkFallback = false
+			if offset < 1.2 then
+				mod:CastBar(1271352, 1.5 - offset, 2)
+				activeCastBarSpellID = 1271352
+			end
 			if timers.umbralMarkInStage < 2 then
 				mod:Bar(1271352, {31.6 - offset, 31.6}, CL.count:format(mod:GetRename(1271352), timers.umbralMarkCount))
 				mod:ScheduleCallback(1271352, 33.5 - offset, function() mod:UmbralMark(1.9, true) end)
@@ -376,6 +364,10 @@ local function onBossCastStart(now, offset, unit)
 			timers.prevUmbralFire = castTime
 			timers.isPrevUmbralFireFallback = false
 			mod:SecretTargetMessage(1270651, "purple", unit, CL.count:format(mod:GetRename(1270651), timers.umbralFireCount - 1))
+			if offset < 1.2 then
+				mod:CastBar(1270651, 1.5 - offset, 2)
+				activeCastBarSpellID = 1270651
+			end
 			if timers.umbralFireInStage < 2 then
 				mod:Bar(1270651, {31.6 - offset, 31.6}, CL.count:format(mod:GetRename(1270651), timers.umbralFireCount))
 				mod:ScheduleCallback(1270651, 33.5 - offset, function() mod:UmbralFire(1.9, true) end)
@@ -472,7 +464,6 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		return
 	end
 
-	self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 	activeCast = {
 		start = now,
 		units = { [castBarID] = unit },
@@ -494,7 +485,6 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	local castStart = castCollector[castBarID]
 	if not castStart then return end
 	local castSpellID = castSpellIDs[castBarID]
-	self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 	activeCast = { units = {} }
 	activeCastBarSpellID = nil
 	castCollector = {}
@@ -573,7 +563,6 @@ function mod:PollRaidTargets()
 					polledBoss.ignoredCastBarID = newCastBarID
 				end
 			else
-				self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 				polledBoss = {}
 			end
 		end
@@ -609,7 +598,6 @@ function mod:PollRaidTargets()
 							confirmElapsed = 2.25
 						end
 						if now - polledBoss.castStart >= confirmElapsed then
-							self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 							activeCastBarSpellID = nil
 							if not polledBoss.castSpellID then
 								onBossCastEnd(now, polledBoss.castStart, polledBoss.swapStart - polledBoss.castStart, now - polledBoss.castStart, polledBoss.unit)
@@ -629,7 +617,6 @@ function mod:PollRaidTargets()
 					local elapsedFromStart = now - polledBoss.castStart
 					local castSpellID = polledBoss.castSpellID
 					local castStart = polledBoss.castStart
-					self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 					polledBoss.castStart = nil
 					polledBoss.castBarID = nil
 					polledBoss.castSpellID = nil
@@ -677,6 +664,10 @@ function mod:LunarMark(offset, isFallback) -- Marks
 	local text = CL.count:format(self:GetRename(1271351), timers.lunarMarkCount)
 	self:StopBar(text)
 	self:Message(1271351, "yellow", text)
+	if not isFallback and offset < 1.2 then
+		self:CastBar(1271351, 1.5 - offset, 2)
+		activeCastBarSpellID = 1271351
+	end
 	timers.lunarMarkCount = timers.lunarMarkCount + 1
 	timers.lunarMarkInStage = timers.lunarMarkInStage + 1
 	if timers.lunarMarkInStage == 1 then
@@ -716,6 +707,10 @@ function mod:LunarFire(offset, isFallback, unit) -- Tank Bomb
 	local text = CL.count:format(self:GetRename(1270650), timers.lunarFireCount)
 	self:StopBar(text)
 	self:SecretTargetMessage(1270650, "purple", unit, text)
+	if not isFallback and offset < 1.2 then
+		self:CastBar(1270650, 1.5 - offset, 2)
+		activeCastBarSpellID = 1270650
+	end
 	timers.lunarFireCount = timers.lunarFireCount + 1
 	timers.lunarFireInStage = timers.lunarFireInStage + 1
 	if timers.lunarFireInStage < 2 then
@@ -734,7 +729,7 @@ function mod:Starfall(offset, isFallback)
 	local text = CL.count:format(self:GetRename(1286114), timers.starfallCount)
 	self:StopBar(text)
 	self:Message(1286114, "red", text)
-	if offset < 2 then
+	if not isFallback and offset < 2 then
 		self:CastBar(1286114, 2.5 - offset, 2)
 		activeCastBarSpellID = 1286114
 	end
@@ -809,7 +804,6 @@ function mod:StartStage2()
 	self:CancelCallback(1271632)
 	self:CancelCallback(1288388)
 	self:CancelCallback(STAGE2_CALLBACK_ID)
-	self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 	activeCast = { units = {} }
 	castCollector = {}
 	castSpellIDs = {}
@@ -846,6 +840,10 @@ function mod:UmbralMark(offset, isFallback) -- Marks
 	local text = CL.count:format(self:GetRename(1271352), timers.umbralMarkCount)
 	self:StopBar(text)
 	self:Message(1271352, "yellow", text)
+	if not isFallback and offset < 1.2 then
+		self:CastBar(1271352, 1.5 - offset, 2)
+		activeCastBarSpellID = 1271352
+	end
 	timers.umbralMarkCount = timers.umbralMarkCount + 1
 	timers.umbralMarkInStage = timers.umbralMarkInStage + 1
 	if timers.umbralMarkInStage < 2 then
@@ -868,6 +866,10 @@ function mod:UmbralFire(offset, isFallback, unit) -- Tank Bomb
 	local text = CL.count:format(self:GetRename(1270651), timers.umbralFireCount)
 	self:StopBar(text)
 	self:SecretTargetMessage(1270651, "purple", unit, text)
+	if not isFallback and offset < 1.2 then
+		self:CastBar(1270651, 1.5 - offset, 2)
+		activeCastBarSpellID = 1270651
+	end
 	timers.umbralFireCount = timers.umbralFireCount + 1
 	timers.umbralFireInStage = timers.umbralFireInStage + 1
 	if timers.umbralFireInStage < 2 then
@@ -911,7 +913,6 @@ function mod:StartStage1(offset)
 	if self:GetStage() == 1 then return end
 	offset = offset or 0
 	self:CancelCallback(STAGE1_CALLBACK_ID)
-	self:CancelCallback(BOSS_CAST_CHECK_CALLBACK_ID)
 	activeCast = { units = {} }
 	castCollector = {}
 	castSpellIDs = {}

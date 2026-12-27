@@ -22,14 +22,17 @@ local activeCast = {
 	start = nil,
 	units = {},
 	spellID = nil,
+	savedPrevRottingSpit = nil,
 }
 local activeCastBarSpellID = nil
 local availableBossUnits = {}
+local stage2BossNameplates = {}
 local polledBoss = {
 	unit = nil,
 	castBarID = nil,
 	castStart = nil,
 	castSpellID = nil,
+	savedPrevRottingSpit = nil,
 	swapStart = nil,
 	ignoredCastBarID = nil,
 }
@@ -39,6 +42,8 @@ local prevRottingSpit = 0
 local prevBoilingScream = 0
 local prevBoilingWater = 0
 local stageStartTime = 0
+local stage2StartTime = 0
+local isPiercingWailTriggered = false
 
 --------------------------------------------------------------------------------
 -- Localization
@@ -58,6 +63,7 @@ mod:SetRenames({
 	[1263726] = {CL.pools, CL.cast:format(CL.pools), notes = {CL.generalNote, CL.castTimerNote}, original = {1263726, CL.cast:format(mod:SpellName(1263726))}}, -- Rotting Spit (Pools)
 	[1263086] = {CL.raid_damage, CL.cast:format(CL.raid_damage), notes = {CL.generalNote, CL.castTimerNote}, original = {1263086, CL.cast:format(mod:SpellName(1263086))}}, -- Boiling Scream (Raid Damage)
 	[1328846] = {CL.underyou:format(mod:SpellName(1328846)), notes = {CL.messageOnYouNote}, original = false}, -- Boiling Water
+	[1287735] = {CL.you_win or "You win", notes = {CL.timerNote}}, -- Piercing Wail (You win)
 })
 
 --------------------------------------------------------------------------------
@@ -65,11 +71,12 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1263738, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Rotting Spit
+	{1263738, soundOnApplied = "underyou", note = CL.pools, tip = CL.debuffUnderYouNote}, -- Rotting Spit (Pools)
 	{1298627, soundOnApplied = "alarm", mechanic = "snared"}, -- Reeking Miasma
 	{1263129, soundOnApplied = "warning", dispel = "bleed", note = CL.tank_debuff}, -- Vicious Bite (Tank Debuff)
 	{1263086, soundOnApplied = "none", tip = CL.debuffDotAfterCastNote:format(mod:SpellName(1263086))}, -- Boiling Scream
 	{1328846, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Boiling Water
+	{1287735, soundOnApplied = "none", mechanic = "stunned"}, -- Piercing Wail
 })
 
 function mod:GetOptions()
@@ -78,6 +85,7 @@ function mod:GetOptions()
 		{1263726, "CASTBAR"}, -- Rotting Spit (Pools)
 		{1263086, "CASTBAR"}, -- Boiling Scream (Raid Damage)
 		1328846, -- Boiling Water
+		1287735, -- Piercing Wail (You win)
 	}
 end
 
@@ -115,6 +123,7 @@ function mod:OnEncounterStart()
 	activeCast = { units = {} }
 	activeCastBarSpellID = nil
 	availableBossUnits = {}
+	stage2BossNameplates = {}
 	polledBoss = {}
 	rottingSpitCount = 1
 	boilingScreamCount = 1
@@ -122,6 +131,8 @@ function mod:OnEncounterStart()
 	prevBoilingScream = 0
 	prevBoilingWater = 0
 	stageStartTime = GetTime()
+	stage2StartTime = 0
+	isPiercingWailTriggered = false
 	self:SetStage(1)
 
 	self:CDBar(1263726, 7.6, CL.count:format(self:GetRename(1263726), rottingSpitCount)) -- Rotting Spit
@@ -174,6 +185,15 @@ local function clearCastEntry(castBarID)
 	end
 end
 
+local function rollbackRottingSpitToBoilingScream(savedPrevRottingSpit, castDuration)
+	prevRottingSpit = savedPrevRottingSpit
+	mod:StopBar(CL.count:format(mod:GetRename(1263726), rottingSpitCount))
+	rottingSpitCount = rottingSpitCount - 1
+	mod:StopCastBar(1263726, 2)
+	activeCastBarSpellID = nil
+	mod:BoilingScream(castDuration)
+end
+
 local function onBossCastStart(now, offset)
 	local castStart = now - offset
 	if mod:GetStage() == 2 then
@@ -186,14 +206,24 @@ local function onBossCastStart(now, offset)
 		return 1263726
 	end
 
-	local isRottingSpitReady = prevRottingSpit < stageStartTime - 0.5 or castStart - prevRottingSpit >= 14.8
-	local isBoilingScreamReady = prevBoilingScream < stageStartTime - 0.5 or castStart - prevBoilingScream >= 16.8
+	local hasRottingSpitCastInStage = prevRottingSpit >= stageStartTime - 0.5
+	local hasBoilingScreamCastInStage = prevBoilingScream >= stageStartTime - 0.5
+	local isRottingSpitReady = not hasRottingSpitCastInStage or castStart - prevRottingSpit >= 14.8
+	local isBoilingScreamReady = not hasBoilingScreamCastInStage or castStart - prevBoilingScream >= 16.8
 	if isRottingSpitReady and not isBoilingScreamReady then
 		mod:RottingSpit(offset)
 		return 1263726
 	elseif isBoilingScreamReady and not isRottingSpitReady then
 		mod:BoilingScream(offset)
 		return 1263086
+	elseif isRottingSpitReady and isBoilingScreamReady and hasRottingSpitCastInStage and hasBoilingScreamCastInStage then
+		local sinceBoilingScream = castStart - prevBoilingScream
+		local sinceRottingSpit = castStart - prevRottingSpit
+		if sinceBoilingScream < 31.8 and (sinceBoilingScream >= 22.0 or sinceRottingSpit >= 17.5) then
+			local savedPrevRottingSpit = prevRottingSpit
+			mod:RottingSpit(offset)
+			return 1263726, savedPrevRottingSpit
+		end
 	end
 	return nil
 end
@@ -212,8 +242,15 @@ function mod:EnterStage2()
 	castSpellIDs = {}
 	polledBoss.castStart = nil
 	polledBoss.castSpellID = nil
+	polledBoss.savedPrevRottingSpit = nil
 	polledBoss.swapStart = nil
+	stage2BossNameplates = {}
+	stage2StartTime = GetTime()
+	isPiercingWailTriggered = false
 	self:SetStage(2)
+	self:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+	self:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+	--self:RegisterEvent("PLAYER_CONTROL_LOST")
 	self:Message("stages", "cyan", self:GetRename("stages", 2), false)
 	self:PlaySound("stages", "long")
 	self:CDBar("stages", {32.6, nil, 10}, self:GetRename("stages", 1), 1287664)
@@ -222,6 +259,11 @@ end
 function mod:EnterStage1(castStart)
 	if self:GetStage() == 1 then return end
 	stageStartTime = castStart or GetTime()
+	stage2BossNameplates = {}
+	isPiercingWailTriggered = false
+	self:UnregisterEvent("NAME_PLATE_UNIT_ADDED")
+	self:UnregisterEvent("NAME_PLATE_UNIT_REMOVED")
+	--self:UnregisterEvent("PLAYER_CONTROL_LOST")
 	self:SetStage(1)
 
 	local stageText = self:GetRename("stages", 1)
@@ -234,20 +276,54 @@ function mod:UNIT_TARGETABLE_CHANGED(_, unit)
 	if not unit or UnitCanAttack("player", unit) or self:UnitLevel(unit) ~= -1 then return end
 	if self:GetStage() == 1 then
 		self:EnterStage2()
+	elseif self:GetStage() == 2 and not isPiercingWailTriggered and GetTime() - stage2StartTime > 2 then
+		self:PiercingWail()
 	end
 end
+
+function mod:NAME_PLATE_UNIT_ADDED(_, unit)
+	if not unit or self:GetStage() ~= 2 then return end
+	if UnitCanAttack("player", unit) and self:UnitLevel(unit) == -1 and not UnitIsDead(unit) then
+		stage2BossNameplates[unit] = true
+		local hostileBossCount = 0
+		for trackedUnit in next, stage2BossNameplates do
+			if UnitCanAttack("player", trackedUnit) and self:UnitLevel(trackedUnit) == -1 and not UnitIsDead(trackedUnit) then
+				hostileBossCount = hostileBossCount + 1
+			else
+				stage2BossNameplates[trackedUnit] = nil
+			end
+		end
+		if hostileBossCount >= 2 then
+			self:EnterStage1()
+		end
+	end
+end
+
+function mod:NAME_PLATE_UNIT_REMOVED(_, unit)
+	if unit then
+		stage2BossNameplates[unit] = nil
+	end
+end
+
+--function mod:PLAYER_CONTROL_LOST()
+--	if self:GetStage() == 2 and not isPiercingWailTriggered and GetTime() - stage2StartTime > 2 then
+--		self:PiercingWail()
+--	end
+--end
 
 local function resumePolledCast(castBarID, unit, now)
 	activeCast = {
 		start = polledBoss.castStart,
 		units = { [castBarID] = unit },
 		spellID = polledBoss.castSpellID,
+		savedPrevRottingSpit = polledBoss.savedPrevRottingSpit,
 	}
 	castCollector = { [castBarID] = polledBoss.castStart }
 	castSpellIDs = { [castBarID] = polledBoss.castSpellID }
 	polledBoss.ignoredCastBarID = polledBoss.castBarID
 	polledBoss.castStart = nil
 	polledBoss.castSpellID = nil
+	polledBoss.savedPrevRottingSpit = nil
 	polledBoss.swapStart = nil
 	if not activeCast.spellID then
 		local remainingSeconds = 2.2 - (now - activeCast.start)
@@ -283,6 +359,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	end
 	polledBoss.castStart = nil
 	polledBoss.castSpellID = nil
+	polledBoss.savedPrevRottingSpit = nil
 	polledBoss.swapStart = nil
 
 	self:CancelCallback(ROTTING_SPIT_CHECK_CALLBACK_ID)
@@ -294,9 +371,10 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
 
-	local castSpellID = onBossCastStart(now, 0)
+	local castSpellID, savedPrevRottingSpit = onBossCastStart(now, 0)
 	if castSpellID then
 		activeCast.spellID = castSpellID
+		activeCast.savedPrevRottingSpit = savedPrevRottingSpit
 		castSpellIDs[castBarID] = castSpellID
 	else
 		self:ScheduleCallback(ROTTING_SPIT_CHECK_CALLBACK_ID, 2.2, checkRottingSpitCallback)
@@ -333,14 +411,20 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, spellID, castBarID)
 	local castStart = castCollector[castBarID]
 	if not castStart then return end
 	local castSpellID = castSpellIDs[castBarID] or activeCast.spellID
+	local savedPrevRottingSpit = activeCast.savedPrevRottingSpit
 	self:CancelCallback(ROTTING_SPIT_CHECK_CALLBACK_ID)
 	activeCast = { units = {} }
 	activeCastBarSpellID = nil
 	castCollector = {}
 	castSpellIDs = {}
-	if castSpellID then return end
 
 	local castDuration = GetTime() - castStart
+	if savedPrevRottingSpit and castDuration >= 1.5 and castDuration < 2.4 then
+		rollbackRottingSpitToBoilingScream(savedPrevRottingSpit, castDuration)
+		return
+	end
+	if castSpellID then return end
+
 	if castDuration >= 2.4 then -- Rotting Spit (3.0s)
 		self:RottingSpit(castDuration)
 	elseif castDuration >= 1.5 then -- Boiling Scream (2.0s)
@@ -375,6 +459,7 @@ function mod:PollRaidTargets()
 	if activeCast.start and getActiveCastUnit() then
 		polledBoss.castStart = nil
 		polledBoss.castSpellID = nil
+		polledBoss.savedPrevRottingSpit = nil
 		polledBoss.swapStart = nil
 		if polledBoss.unit and UnitCanAttack("player", polledBoss.unit) and self:UnitLevel(polledBoss.unit) == -1 and not UnitIsDead(polledBoss.unit) then
 			local activeCastBarID = self:UnitCastBarID(polledBoss.unit)
@@ -422,10 +507,10 @@ function mod:PollRaidTargets()
 						polledBoss.castStart = now - 0.1
 						polledBoss.castBarID = currentCastBarID
 						polledBoss.swapStart = nil
-						polledBoss.castSpellID = onBossCastStart(now, 0.1)
+						polledBoss.castSpellID, polledBoss.savedPrevRottingSpit = onBossCastStart(now, 0.1)
 					elseif currentCastBarID ~= polledBoss.castBarID then
 						polledBoss.castBarID = currentCastBarID
-						local minSwapElapsed = polledBoss.castSpellID == 1263726 and 2.7 or 1.7
+						local minSwapElapsed = (polledBoss.castSpellID == 1263726 and not polledBoss.savedPrevRottingSpit) and 2.7 or 1.7
 						if now - polledBoss.castStart >= minSwapElapsed and not polledBoss.swapStart then
 							polledBoss.swapStart = now - 0.1
 						end
@@ -433,13 +518,16 @@ function mod:PollRaidTargets()
 					if polledBoss.swapStart then
 						local confirmElapsed = polledBoss.castSpellID == 1263086 and 2.25 or 3.25
 						if now - polledBoss.castStart >= confirmElapsed then
-							if not polledBoss.castSpellID then
+							local prevCastDuration = polledBoss.swapStart - polledBoss.castStart
+							if polledBoss.savedPrevRottingSpit and prevCastDuration >= 1.5 and prevCastDuration < 2.4 then
+								rollbackRottingSpitToBoilingScream(polledBoss.savedPrevRottingSpit, now - polledBoss.castStart)
+							elseif not polledBoss.castSpellID then
 								self:BoilingScream(now - polledBoss.castStart)
 							end
 							polledBoss.castStart = polledBoss.swapStart
 							polledBoss.swapStart = nil
 							activeCastBarSpellID = nil
-							polledBoss.castSpellID = onBossCastStart(now, now - polledBoss.castStart)
+							polledBoss.castSpellID, polledBoss.savedPrevRottingSpit = onBossCastStart(now, now - polledBoss.castStart)
 						end
 					elseif not polledBoss.castSpellID and now - polledBoss.castStart >= 2.2 then
 						polledBoss.castSpellID = 1263726
@@ -453,12 +541,16 @@ function mod:PollRaidTargets()
 					local castDuration = (now - 0.1) - polledBoss.castStart
 					local elapsedFromStart = now - polledBoss.castStart
 					local castSpellID = polledBoss.castSpellID
+					local savedPrevRottingSpit = polledBoss.savedPrevRottingSpit
 					polledBoss.castStart = nil
 					polledBoss.castBarID = nil
 					polledBoss.castSpellID = nil
+					polledBoss.savedPrevRottingSpit = nil
 					polledBoss.swapStart = nil
 					activeCastBarSpellID = nil
-					if not castSpellID then
+					if savedPrevRottingSpit and castDuration >= 1.5 and castDuration < 2.4 then
+						rollbackRottingSpitToBoilingScream(savedPrevRottingSpit, elapsedFromStart)
+					elseif not castSpellID then
 						if castDuration >= 2.4 then
 							self:RottingSpit(elapsedFromStart)
 						elseif castDuration >= 1.75 then
@@ -482,9 +574,9 @@ function mod:RottingSpit(offset) -- Pools
 	if prevRottingSpit > 0 and castStart - prevRottingSpit < 10 then return end
 	prevRottingSpit = castStart
 
-	local text = CL.count:format(self:GetRename(1263726), rottingSpitCount)
-	self:StopBar(text)
-	self:Message(1263726, "orange", text)
+	local rottingSpitText = CL.count:format(self:GetRename(1263726), rottingSpitCount)
+	self:StopBar(rottingSpitText)
+	self:Message(1263726, "orange", rottingSpitText)
 	if offset < 2.5 then
 		self:CastBar(1263726, 3 - offset, 2)
 		activeCastBarSpellID = 1263726
@@ -501,13 +593,23 @@ function mod:BoilingScream(offset) -- Raid Damage
 	if prevBoilingScream > 0 and castStart - prevBoilingScream < 10 then return end
 	prevBoilingScream = castStart
 
-	local text = CL.count:format(self:GetRename(1263086), boilingScreamCount)
-	self:StopBar(text)
-	self:Message(1263086, "red", text)
+	local boilingScreamText = CL.count:format(self:GetRename(1263086), boilingScreamCount)
+	self:StopBar(boilingScreamText)
+	self:Message(1263086, "red", boilingScreamText)
 	if offset < 1.5 then
 		self:CastBar(1263086, 2 - offset, 2)
 		activeCastBarSpellID = 1263086
 	end
 	boilingScreamCount = boilingScreamCount + 1
 	self:PlaySound(1263086, "alarm")
+end
+
+function mod:PiercingWail() -- You win
+	if isPiercingWailTriggered then return end
+	isPiercingWailTriggered = true
+	self:UnregisterEvent("NAME_PLATE_UNIT_ADDED")
+	self:UnregisterEvent("NAME_PLATE_UNIT_REMOVED")
+	--self:UnregisterEvent("PLAYER_CONTROL_LOST")
+	self:StopBar(self:GetRename("stages", 1))
+	self:CDBar(1287735, 9.7, self:GetRename(1287735))
 end

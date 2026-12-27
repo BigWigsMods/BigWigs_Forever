@@ -54,6 +54,8 @@ local L = mod:SetDefaultLocale({
 	beast_form = "Beast Form",
 	beast_form_desc = "Warn when the Wild King enters a Beast Form and show a timer until the next Beast Form.",
 	beast_form_icon = "Icon_petfamily_beast",
+	["1269868_desc"] = 1269877, -- 1269868 has a broken description (1 damage / 0.3 sec)
+	["1269048_desc"] = 1269532, -- 1269048 has a broken description (<1269532>)
 })
 mod.displayName = L.bossName
 
@@ -83,6 +85,7 @@ mod:SetAuraData({
 	{1269624, soundOnApplied = "alert", dispel = "poison", note = CL.poison}, -- Malignancy (Poison)
 	{1269603, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Dire Laceration (Tank Debuff)
 	{1269877, soundOnApplied = "alarm", mechanic = "stunned", tip = CL.debuffHitByCastNote:format(mod:SpellName(1269868))}, -- Savage Slam
+	{1269767, soundOnApplied = "warning", mechanic = "incapacitated", note = CL.tomb}, -- Silken Tomb (Tomb)
 	{1327341, soundOnApplied = "info"}, -- Dreamfall
 	{1327369, soundOnApplied = "warning"}, -- Fixate
 	{1269532, soundOnApplied = "underyou", note = CL.pools, tip = CL.debuffUnderYouNote, isPlayerSource = true}, -- Assimilation (Pools)
@@ -391,7 +394,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		end
 		castAlerted[castBarID] = true
 		activeCast.isAlerted = true
-	elseif isWildFormPending then
+	elseif isWildFormPending or (not isInBeastForm and beastFormCount > 0 and beastFormCount % 2 == 0 and not UnitExists(unit.."target") and now - beastFormStartTime < 39.8) then
 		castAlerted[castBarID] = true
 		activeCast.isAlerted = true
 		self:WildForm(0)
@@ -505,7 +508,7 @@ function mod:SavageSlam(elapsed)
 	savageSlamCount = savageSlamCount + 1
 	self:PlaySound(1269868, "warning")
 
-	if isInBeastForm and prevSavageSlam - beastFormStartTime < 20.0 then
+	if isInBeastForm and prevSavageSlam - beastFormStartTime < 22.3 then
 		local nextSavageSlamRemainingSeconds = 8.3 - elapsed
 		if nextSavageSlamRemainingSeconds > 0.3 then
 			pendingSavageSlamBarText = CL.count:format(self:GetRename(1269868), savageSlamCount)
@@ -561,7 +564,7 @@ function mod:Stage2()
 	self:Message("stages", "cyan", self:GetRename("stages", 1), 1269150)
 	self:PlaySound("stages", "long")
 
-	self:Bar(1269585, 0.8, self:GetRename(1269585)) -- Dreadful Screech
+	self:Bar(1269585, {0.8, 15.8}, self:GetRename(1269585)) -- Dreadful Screech
 	self:ScheduleCallback(1269585, 0.8, function() self:DreadfulScreech() end)
 
 	self:Bar(1269048, 10.8, self:GetRename(1269048)) -- Assimilation

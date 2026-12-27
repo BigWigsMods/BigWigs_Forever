@@ -12,10 +12,22 @@ mod:SetAllowWin(true)
 -- Locals
 --
 
+local RAID_TARGET_POLL_CALLBACK_ID = 1
+
 local castCollector = {}
 local castSpellIDs = {}
 local activeCast = { start = nil, units = {}, spellID = nil }
 local activeCastBarSpellID = nil
+local availableBossUnits = {}
+local polledBoss = {
+	unit = nil,
+	castBarID = nil,
+	castStart = nil,
+	castSpellID = nil,
+	checkKind = nil,
+	ignoredCastBarID = nil,
+	swapStart = nil,
+}
 local pullTime = 0
 local emeraldLightningCount = 1
 local breathOfDecayCount = 1
@@ -37,6 +49,7 @@ local unstableDreamAppliedTime = 0
 
 local L = mod:SetDefaultLocale({
 	bossName = "Nythus the Dreambound",
+	["1296416_desc"] = 1270262, -- 1296416 has a broken description (up to 0 targets)
 })
 mod.displayName = L.bossName
 
@@ -57,7 +70,7 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1315237, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Breath of Decay (Tank Debuff)
+	{1315237, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff, tip = CL.debuffHitByCastNote:format(mod:SpellName(1315237))}, -- Breath of Decay (Tank Debuff)
 	{1271000, soundOnApplied = "alert", mechanic = "rooted"}, -- Crushing Brambles
 	{1334278, soundOnApplied = "alarm", mechanic = "stunned"}, -- Crushing Embrace
 	{1270810, soundOnApplied = "info", isPlayerSource = true}, -- Unstable Dream
@@ -77,11 +90,41 @@ end
 -- Initialization
 --
 
+local function pollRaidTargetsCallback()
+	mod:PollRaidTargets()
+end
+
+local function scanRaidTargets()
+	availableBossUnits = {}
+	local targetList, count = mod:GetGroupTargetList()
+	for i = 1, count do
+		local scanUnit = targetList[i]
+		if UnitCanAttack("player", scanUnit) and mod:UnitLevel(scanUnit) == -1 and not UnitIsDead(scanUnit) then
+			availableBossUnits[scanUnit] = true
+		end
+	end
+	if next(availableBossUnits) then
+		mod:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
+	else
+		mod:CancelCallback(RAID_TARGET_POLL_CALLBACK_ID)
+	end
+end
+
 function mod:OnEncounterStart()
 	castCollector = {}
 	castSpellIDs = {}
 	activeCast = { start = nil, units = {}, spellID = nil }
 	activeCastBarSpellID = nil
+	availableBossUnits = {}
+	polledBoss = {
+		unit = nil,
+		castBarID = nil,
+		castStart = nil,
+		castSpellID = nil,
+		checkKind = nil,
+		ignoredCastBarID = nil,
+		swapStart = nil,
+	}
 	emeraldLightningCount = 1
 	breathOfDecayCount = 1
 	crushingBramblesCount = 1
@@ -101,13 +144,16 @@ function mod:OnEncounterStart()
 	self:CDBar(1296416, 8.0, CL.count:format(self:GetRename(1296416), emeraldLightningCount)) -- Emerald Lightning
 	self:CDBar(1315237, 12.1, CL.count:format(self:GetRename(1315237), breathOfDecayCount)) -- Breath of Decay
 	self:CDBar(1271000, {30.0, nil, 10}, CL.count:format(self:GetRename(1271000), crushingBramblesCount)) -- Crushing Brambles
-	self:CDBar(1270643, 47.0, self:GetRename(1270643)) -- Unstable Dream
+	self:CDBar(1270643, {47.0, nil, 12}, self:GetRename(1270643)) -- Unstable Dream
+
+	scanRaidTargets()
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 	self:RegisterEvent("UNIT_SPELLCAST_STOP")
 	self:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
 	self:RegisterEvent("UNIT_MODEL_CHANGED")
+	self:RegisterEvent("UNIT_TARGET")
 	self:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 end
 
@@ -141,7 +187,7 @@ local function clearCastEntry(castBarID)
 		end
 		mod:CancelCallback(1315237)
 		mod:CancelCallback(1270643)
-		if isInUnstableDream and activeCast.spellID == 1315237 then
+		if isInUnstableDream and (activeCast.spellID == 1315237 or (activeCast.spellID ~= 1296416 and unstableDreamAppliedTime > 0 and GetTime() - unstableDreamAppliedTime >= 26.0)) then
 			wasBreathOfDecayCancelledByDreamlessWaking = true
 		end
 		castCollector = {}
@@ -154,6 +200,67 @@ local function clearCastEntry(castBarID)
 	end
 end
 
+local function classifyBossCastStart(now, offset)
+	local castStart = now - offset
+	local isOutsideUnstableDreamWindow = castStart - pullTime < 45.8 or unstableDreamCount > 1
+	local isEmeraldLightningOnCD = prevEmeraldLightning > 0 and castStart - prevEmeraldLightning < 13.0
+	local breathOfDecayCDFloor = wasBreathOfDecayCancelledByDreamlessWaking and 9.8 or 16.0
+	local isBreathOfDecayOnCD = (prevBreathOfDecay > 0 and castStart - prevBreathOfDecay < breathOfDecayCDFloor) or (unstableDreamAppliedTime > 0 and castStart - unstableDreamAppliedTime < 7.0)
+
+	if prevEmeraldLightning == 0 and prevBreathOfDecay == 0 and castStart - pullTime < 11.7 then
+		mod:EmeraldLightning(offset)
+		return 1296416, nil
+	elseif isOutsideUnstableDreamWindow then
+		if isEmeraldLightningOnCD and not isBreathOfDecayOnCD then
+			mod:BreathOfDecay(offset)
+			return 1315237, nil
+		elseif isBreathOfDecayOnCD and not isEmeraldLightningOnCD then
+			mod:EmeraldLightning(offset)
+			return 1296416, nil
+		else
+			return nil, "breath"
+		end
+	else
+		if isEmeraldLightningOnCD and isBreathOfDecayOnCD then
+			mod:UnstableDream(offset)
+			return 1270643, nil
+		elseif isBreathOfDecayOnCD then
+			return nil, "unstable_short"
+		else
+			return nil, "unstable_long"
+		end
+	end
+end
+
+local function schedulePendingCastCheck(checkKind, elapsed)
+	if checkKind == "breath" then
+		mod:ScheduleCallback(1315237, math.max(0.05, 2.25 - elapsed), function() mod:CheckBreathOfDecay() end)
+	elseif checkKind == "unstable_short" then
+		mod:ScheduleCallback(1270643, math.max(0.05, 2.25 - elapsed), function() mod:CheckUnstableDream() end)
+	elseif checkKind == "unstable_long" then
+		mod:ScheduleCallback(1270643, math.max(0.05, 3.25 - elapsed), function() mod:CheckUnstableDream() end)
+	end
+end
+
+local function resumePolledCast(castBarID, unit, now)
+	local checkKind = polledBoss.checkKind
+	activeCast = {
+		start = polledBoss.castStart,
+		units = { [castBarID] = unit },
+		spellID = polledBoss.castSpellID,
+	}
+	castCollector = { [castBarID] = polledBoss.castStart }
+	castSpellIDs = { [castBarID] = polledBoss.castSpellID }
+	polledBoss.ignoredCastBarID = polledBoss.castBarID
+	polledBoss.castStart = nil
+	polledBoss.castSpellID = nil
+	polledBoss.checkKind = nil
+	polledBoss.swapStart = nil
+	if not activeCast.spellID and checkKind then
+		schedulePendingCastCheck(checkKind, now - activeCast.start)
+	end
+end
+
 function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	if not castBarID or castCollector[castBarID] or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
 
@@ -163,6 +270,8 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 			castCollector[castBarID] = activeCast.start
 			castSpellIDs[castBarID] = activeCast.spellID
 			activeCast.units[castBarID] = unit
+		elseif polledBoss.castStart and now - polledBoss.castStart < 5.5 then
+			resumePolledCast(castBarID, unit, now)
 		end
 		return
 	end
@@ -178,6 +287,15 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		return
 	end
 
+	if polledBoss.castStart and now - polledBoss.castStart < 0.8 then
+		resumePolledCast(castBarID, unit, now)
+		return
+	end
+	polledBoss.castStart = nil
+	polledBoss.castSpellID = nil
+	polledBoss.checkKind = nil
+	polledBoss.swapStart = nil
+
 	self:CancelCallback(1315237)
 	self:CancelCallback(1270643)
 
@@ -186,37 +304,12 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	activeCast = { start = now, units = { [castBarID] = unit }, spellID = nil }
 	activeCastBarSpellID = nil
 
-	local isOutsideUnstableDreamWindow = now - pullTime < 46.5 or unstableDreamCount > 1
-	local isEmeraldLightningOnCD = prevEmeraldLightning > 0 and now - prevEmeraldLightning < 12.8
-	local breathOfDecayCDFloor = wasBreathOfDecayCancelledByDreamlessWaking and 9.8 or 15.5
-	local isBreathOfDecayOnCD = prevBreathOfDecay > 0 and now - prevBreathOfDecay < breathOfDecayCDFloor
-
-	if prevEmeraldLightning == 0 and prevBreathOfDecay == 0 and now - pullTime < 11.7 then
-		castSpellIDs[castBarID] = 1296416
-		activeCast.spellID = 1296416
-		self:EmeraldLightning(0)
-	elseif isOutsideUnstableDreamWindow then
-		if isEmeraldLightningOnCD and not isBreathOfDecayOnCD then
-			castSpellIDs[castBarID] = 1315237
-			activeCast.spellID = 1315237
-			self:BreathOfDecay(0)
-		elseif isBreathOfDecayOnCD and not isEmeraldLightningOnCD then
-			castSpellIDs[castBarID] = 1296416
-			activeCast.spellID = 1296416
-			self:EmeraldLightning(0)
-		else
-			self:ScheduleCallback(1315237, 2.25, function() self:CheckBreathOfDecay() end)
-		end
-	else
-		if isEmeraldLightningOnCD and isBreathOfDecayOnCD then
-			castSpellIDs[castBarID] = 1270643
-			activeCast.spellID = 1270643
-			self:UnstableDream(0)
-		elseif isBreathOfDecayOnCD then
-			self:ScheduleCallback(1270643, 2.25, function() self:CheckUnstableDream() end)
-		else
-			self:ScheduleCallback(1270643, 3.25, function() self:CheckUnstableDream() end)
-		end
+	local castSpellID, checkKind = classifyBossCastStart(now, 0)
+	if castSpellID then
+		castSpellIDs[castBarID] = castSpellID
+		activeCast.spellID = castSpellID
+	elseif checkKind then
+		schedulePendingCastCheck(checkKind, 0)
 	end
 end
 
@@ -234,8 +327,8 @@ function mod:CheckBreathOfDecay()
 		return
 	end
 	local now = GetTime()
-	local breathOfDecayCDFloor = wasBreathOfDecayCancelledByDreamlessWaking and 9.8 or 15.5
-	if prevBreathOfDecay == 0 or now - prevBreathOfDecay >= breathOfDecayCDFloor then
+	local breathOfDecayCDFloor = wasBreathOfDecayCancelledByDreamlessWaking and 9.8 or 16.0
+	if (prevBreathOfDecay == 0 or now - prevBreathOfDecay >= breathOfDecayCDFloor) and (unstableDreamAppliedTime == 0 or activeCast.start - unstableDreamAppliedTime >= 7.0) then
 		activeCast.spellID = 1315237
 		for trackedCastBarID in next, activeCast.units do
 			castSpellIDs[trackedCastBarID] = 1315237
@@ -343,6 +436,176 @@ function mod:NAME_PLATE_UNIT_ADDED(_, unit)
 	end
 end
 
+function mod:UNIT_TARGET(_, unit)
+	local targetUnit = self:GetGroupUnitTarget(unit)
+	if not targetUnit then return end
+
+	if UnitCanAttack("player", targetUnit) and self:UnitLevel(targetUnit) == -1 and not UnitIsDead(targetUnit) then
+		availableBossUnits[targetUnit] = true
+		if not self:HasCallback(RAID_TARGET_POLL_CALLBACK_ID) then
+			self:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
+		end
+	else
+		availableBossUnits[targetUnit] = nil
+	end
+end
+
+function mod:PollRaidTargets()
+	local now = GetTime()
+	if activeCast.start and getActiveCastUnit() then
+		polledBoss.castStart = nil
+		polledBoss.castSpellID = nil
+		polledBoss.checkKind = nil
+		polledBoss.swapStart = nil
+		if polledBoss.unit and UnitCanAttack("player", polledBoss.unit) and self:UnitLevel(polledBoss.unit) == -1 and not UnitIsDead(polledBoss.unit) then
+			local activeCastBarID = self:UnitCastBarID(polledBoss.unit)
+			polledBoss.castBarID = activeCastBarID
+			polledBoss.ignoredCastBarID = activeCastBarID
+		end
+	else
+		local isPolledBossValid = polledBoss.unit and UnitCanAttack("player", polledBoss.unit) and self:UnitLevel(polledBoss.unit) == -1 and not UnitIsDead(polledBoss.unit)
+		if not isPolledBossValid then
+			if polledBoss.unit then
+				availableBossUnits[polledBoss.unit] = nil
+			end
+			local newBossUnit = nil
+			for scanUnit in next, availableBossUnits do
+				if UnitCanAttack("player", scanUnit) and self:UnitLevel(scanUnit) == -1 and not UnitIsDead(scanUnit) then
+					newBossUnit = scanUnit
+					break
+				end
+				availableBossUnits[scanUnit] = nil
+			end
+			if newBossUnit then
+				local newCastBarID = self:UnitCastBarID(newBossUnit)
+				polledBoss.unit = newBossUnit
+				if polledBoss.castStart then
+					if newCastBarID then
+						polledBoss.castBarID = newCastBarID
+					end
+				else
+					polledBoss.castBarID = newCastBarID
+					polledBoss.ignoredCastBarID = newCastBarID
+				end
+			else
+				if polledBoss.castStart and activeCastBarSpellID then
+					self:StopCastBar(activeCastBarSpellID, 2)
+					activeCastBarSpellID = nil
+				end
+				polledBoss = {
+					unit = nil,
+					castBarID = nil,
+					castStart = nil,
+					castSpellID = nil,
+					checkKind = nil,
+					ignoredCastBarID = nil,
+					swapStart = nil,
+				}
+			end
+		end
+
+		if polledBoss.unit then
+			local currentCastBarID = self:UnitCastBarID(polledBoss.unit)
+			if currentCastBarID then
+				if currentCastBarID ~= polledBoss.ignoredCastBarID then
+					if not polledBoss.castStart then
+						polledBoss.castStart = now - 0.1
+						polledBoss.castBarID = currentCastBarID
+						polledBoss.swapStart = nil
+						polledBoss.castSpellID, polledBoss.checkKind = classifyBossCastStart(now, 0.1)
+					elseif currentCastBarID ~= polledBoss.castBarID then
+						local minSwapElapsed = nil
+						if polledBoss.castSpellID == 1296416 or not polledBoss.castSpellID then
+							minSwapElapsed = 1.7
+						elseif polledBoss.castSpellID == 1315237 then
+							minSwapElapsed = 2.7
+						elseif polledBoss.castSpellID == 1270643 then
+							minSwapElapsed = 4.7
+						end
+						if minSwapElapsed and now - polledBoss.castStart >= minSwapElapsed and not polledBoss.swapStart then
+							polledBoss.swapStart = now - 0.1
+						end
+						polledBoss.castBarID = currentCastBarID
+					end
+					if polledBoss.swapStart then
+						local confirmElapsed = 2.25
+						if polledBoss.castSpellID == 1315237 then
+							confirmElapsed = 3.25
+						elseif polledBoss.castSpellID == 1270643 then
+							confirmElapsed = 5.25
+						end
+						if now - polledBoss.castStart >= confirmElapsed then
+							if activeCastBarSpellID then
+								self:StopCastBar(activeCastBarSpellID, 2)
+								activeCastBarSpellID = nil
+							end
+							if not polledBoss.castSpellID then
+								local prevCastDuration = polledBoss.swapStart - polledBoss.castStart
+								if prevCastDuration >= 4.0 then
+									self:UnstableDream(now - polledBoss.castStart)
+								elseif prevCastDuration >= 2.5 then
+									self:BreathOfDecay(now - polledBoss.castStart)
+								elseif prevCastDuration >= 1.6 then
+									self:EmeraldLightning(now - polledBoss.castStart)
+								end
+							end
+							local newStart = polledBoss.swapStart
+							local newOffset = now - newStart
+							polledBoss.castStart = newStart
+							polledBoss.swapStart = nil
+							polledBoss.castSpellID, polledBoss.checkKind = classifyBossCastStart(now, newOffset)
+						end
+					end
+					if not polledBoss.castSpellID and polledBoss.checkKind then
+						local elapsed = now - polledBoss.castStart
+						if polledBoss.checkKind == "breath" and elapsed >= 2.25 then
+							local breathOfDecayCDFloor = wasBreathOfDecayCancelledByDreamlessWaking and 9.8 or 16.0
+							if (prevBreathOfDecay == 0 or now - prevBreathOfDecay >= breathOfDecayCDFloor) and (unstableDreamAppliedTime == 0 or polledBoss.castStart - unstableDreamAppliedTime >= 7.0) then
+								polledBoss.castSpellID = 1315237
+								self:BreathOfDecay(elapsed)
+							end
+						elseif (polledBoss.checkKind == "unstable_short" and elapsed >= 2.25) or (polledBoss.checkKind == "unstable_long" and elapsed >= 3.25) then
+							polledBoss.castSpellID = 1270643
+							self:UnstableDream(elapsed)
+						end
+					end
+				end
+			else
+				polledBoss.ignoredCastBarID = nil
+				if polledBoss.castStart then
+					local castDuration = (now - 0.1) - polledBoss.castStart
+					local elapsedFromStart = now - polledBoss.castStart
+					local castSpellID = polledBoss.castSpellID
+					polledBoss.castStart = nil
+					polledBoss.castBarID = nil
+					polledBoss.castSpellID = nil
+					polledBoss.checkKind = nil
+					polledBoss.swapStart = nil
+					if activeCastBarSpellID then
+						self:StopCastBar(activeCastBarSpellID, 2)
+						activeCastBarSpellID = nil
+					end
+					if isInUnstableDream and unstableDreamAppliedTime > 0 and now - unstableDreamAppliedTime >= 26.0 and castSpellID ~= 1296416 and castDuration < 2.7 then
+						wasBreathOfDecayCancelledByDreamlessWaking = true
+					elseif not castSpellID then
+						if castDuration >= 4.0 then
+							self:UnstableDream(elapsedFromStart)
+						elseif castDuration >= 2.5 then
+							self:BreathOfDecay(elapsedFromStart)
+						elseif castDuration >= 1.6 then
+							self:EmeraldLightning(elapsedFromStart)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if next(availableBossUnits) then
+		self:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
+	end
+end
+
 function mod:EmeraldLightning(elapsed)
 	elapsed = elapsed or 0
 	local now = GetTime()
@@ -419,9 +682,13 @@ function mod:DreamlessWaking(offset) -- Weakened
 	self:CancelCallback(1315237)
 	self:CancelCallback(1270643)
 	isInUnstableDream = false
-	if activeCast.spellID == 1315237 then
+	if (activeCast.start and activeCast.spellID ~= 1296416) or (polledBoss.castStart and polledBoss.castSpellID ~= 1296416) then
 		wasBreathOfDecayCancelledByDreamlessWaking = true
 	end
+	polledBoss.castStart = nil
+	polledBoss.castSpellID = nil
+	polledBoss.checkKind = nil
+	polledBoss.swapStart = nil
 	castCollector = {}
 	castSpellIDs = {}
 	activeCast = { start = nil, units = {}, spellID = nil }
@@ -438,7 +705,18 @@ function mod:DreamlessWaking(offset) -- Weakened
 	self:Bar(1270648, 10.0 - offset, dreamlessWakingText)
 
 	self:CDBar(1296416, 10.0 - offset, CL.count:format(self:GetRename(1296416), emeraldLightningCount))
-	self:CDBar(1315237, 10.0 - offset, CL.count:format(self:GetRename(1315237), breathOfDecayCount))
+	local remainingBreathSeconds = 10.0 - offset
+	local breathOfDecayText = CL.count:format(self:GetRename(1315237), breathOfDecayCount)
+	if not wasBreathOfDecayCancelledByDreamlessWaking and prevBreathOfDecay > 0 then
+		local cooldownRemaining = 16.0 - (now - prevBreathOfDecay)
+		if cooldownRemaining > remainingBreathSeconds then
+			self:CDBar(1315237, {cooldownRemaining, 16.0}, breathOfDecayText)
+		else
+			self:CDBar(1315237, remainingBreathSeconds, breathOfDecayText)
+		end
+	else
+		self:CDBar(1315237, remainingBreathSeconds, breathOfDecayText)
+	end
 
 	self:PlaySound(1270648, "info")
 end

@@ -67,6 +67,7 @@ local timers = {
 	crystallizeCount = 1,
 	cycloneCount = 1,
 	prismaticAfflictionCount = 1,
+	faerieFireCount = 1,
 	prevLucentBeam = 0,
 	prevLucentBeamCastStart = 0,
 	prevLunarRage = 0,
@@ -77,6 +78,8 @@ local timers = {
 	prevPrismaticAffliction = 0,
 	isPrismaticAfflictionCancelled = false,
 	prevPrismaticAfflictionCancelTime = 0,
+	prevFaerieFire = 0,
+	nextFaerieFireTime = 0,
 	nextCrystallizeTime = 0,
 	activeCrystallizeEndTime = 0,
 }
@@ -107,6 +110,7 @@ mod:SetRenames({
 	[1293889] = {1293889, CL.cast:format(mod:SpellName(1293889)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Crystallize
 	[1289916] = {1289916, CL.cast:format(mod:SpellName(1289916)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Cyclone
 	[1286043] = {CL.dispels, CL.cast:format(CL.dispels), notes = {CL.generalNote, CL.castTimerNote}, original = {1286043, CL.cast:format(mod:SpellName(1286043))}}, -- Prismatic Affliction (Dispels)
+	[1288561] = {CL.tank_debuff}, -- Faerie Fire (Tank Debuff)
 })
 
 --------------------------------------------------------------------------------
@@ -114,7 +118,7 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1300821, soundOnApplied = "alarm", soundOnAppliedDose = "alarm", dispel = "magic"}, -- Lucent Beam
+	{1300821, soundOnApplied = "alarm", soundOnAppliedDose = "alarm", dispel = "magic", tip = CL.debuffHitByCastNote:format(mod:SpellName(1288490))}, -- Lucent Beam (Beams)
 	{1288558, soundOnApplied = "warning", dispel = "curse", note = CL.curse, tip = CL.debuffPossibleAfterCastNote:format(mod:SpellName(1286043))}, -- Enfeeble (Curse)
 	{1290040, soundOnApplied = "none", tip = CL.postDebuffNote:format(mod:SpellName(1288558))}, -- Enfeeble (Post-Expiration)
 	{1288559, soundOnApplied = "warning", dispel = "poison", note = CL.poison, tip = CL.debuffPossibleAfterCastNote:format(mod:SpellName(1286043))}, -- Bloom (Poison)
@@ -137,6 +141,7 @@ function mod:GetOptions()
 		{1293889, "CASTBAR"}, -- Crystallize
 		{1289916, "CASTBAR"}, -- Cyclone
 		{1286043, "CASTBAR"}, -- Prismatic Affliction (Dispels)
+		{1288561, "TANK_HEALER"}, -- Faerie Fire (Tank Debuff)
 	}, {
 		[1288490] = CL.stage:format(1),
 		[1293889] = CL.stage:format(2),
@@ -316,6 +321,16 @@ local function extendCycloneBar(minStartTime, now)
 	end
 end
 
+local function extendFaerieFireBar(minStartTime, now)
+	if timers.nextFaerieFireTime > 0 and timers.nextFaerieFireTime < minStartTime then
+		timers.nextFaerieFireTime = minStartTime
+		local remainingSeconds = minStartTime - now
+		if remainingSeconds > 0 then
+			mod:CDBar(1288561, {remainingSeconds, 30.0, 10}, CL.count:format(mod:GetRename(1288561), timers.faerieFireCount))
+		end
+	end
+end
+
 local function resumePolledStage2Cast(castBarID, unit, now)
 	stage2Cast.start = polledBoss.castStart
 	stage2Cast.spellID = polledBoss.castSpellID
@@ -355,7 +370,7 @@ local function onStage2CastStart(castStart, offset, unit)
 	if (timers.cycloneCount == 1 and castStart - timers.stage2StartTime < 16.5) or (timers.prevPrismaticAffliction > 0 and not timers.isPrismaticAfflictionCancelled and castStart - timers.prevPrismaticAffliction < 60.0) then
 		mod:Cyclone(offset, false)
 		return 1289916
-	elseif timers.prevCyclone > 0 and not timers.isPrevCycloneFallback and castStart - timers.prevCyclone < 40.0 then
+	elseif timers.prevCyclone > 0 and not timers.isPrevCycloneFallback and castStart - timers.prevCyclone < 41.8 then
 		mod:PrismaticAffliction(offset)
 		return 1286043
 	elseif not UnitExists(unit .. "target") then
@@ -442,6 +457,7 @@ function mod:OnEncounterStart()
 		crystallizeCount = 1,
 		cycloneCount = 1,
 		prismaticAfflictionCount = 1,
+		faerieFireCount = 1,
 		prevLucentBeam = 0,
 		prevLucentBeamCastStart = 0,
 		prevLunarRage = 0,
@@ -452,6 +468,8 @@ function mod:OnEncounterStart()
 		prevPrismaticAffliction = 0,
 		isPrismaticAfflictionCancelled = false,
 		prevPrismaticAfflictionCancelTime = 0,
+		prevFaerieFire = 0,
+		nextFaerieFireTime = 0,
 		nextCrystallizeTime = 0,
 		activeCrystallizeEndTime = 0,
 	}
@@ -516,11 +534,20 @@ function mod:NAME_PLATE_UNIT_REMOVED(_, unit)
 end
 
 function mod:CHAT_MSG_MONSTER_YELL()
+	local now = GetTime()
 	if self:GetStage() == 1 then
-		if GetTime() - timers.pullTime < 10 then return end
+		if now - timers.pullTime < 10 then return end
 		self:Stage2()
-	elseif not (stage2Cast.start and getActiveStage2Unit()) and next(availableBossUnits) then
-		self:PollRaidTargets()
+	else
+		if stage2Cast.start and getActiveStage2Unit() then return end
+		if next(availableBossUnits) then
+			self:PollRaidTargets()
+			if polledBoss.castStart then return end
+		end
+		if now - timers.stage2StartTime < 15.0 then return end
+		if now - timers.prevCyclone < 1.0 or now - timers.prevPrismaticAffliction < 1.0 then return end
+		if timers.prevFaerieFire > 0 and now - timers.prevFaerieFire < 25.0 then return end
+		self:FaerieFire()
 	end
 end
 
@@ -1166,6 +1193,9 @@ function mod:Stage2()
 	self:Bar(1289916, 13.6, CL.count:format(self:GetRename(1289916), timers.cycloneCount)) -- Cyclone
 	self:ScheduleCallback(1289916, 16.0, function() self:Cyclone(2.4, true) end)
 
+	timers.nextFaerieFireTime = now + 16.9
+	self:CDBar(1288561, {16.9, nil, 10}, CL.count:format(self:GetRename(1288561), timers.faerieFireCount)) -- Faerie Fire
+
 	scanRaidTargets()
 end
 
@@ -1186,6 +1216,7 @@ function mod:Crystallize()
 			end
 			extendCycloneBar(minCycloneTime, now)
 		end
+		extendFaerieFireBar(now + 10.0, now)
 	else
 		timers.activeCrystallizeEndTime = 0
 	end
@@ -1268,9 +1299,9 @@ function mod:PrismaticAffliction(elapsedCast) -- Dispels
 	end
 	if isBlockedByCrystallize then
 		local remainingSeconds = targetTime - now
-		self:CDBar(1286043, {remainingSeconds, remainingSeconds + 3.0}, nextBarText)
+		self:CDBar(1286043, {remainingSeconds, remainingSeconds + 3.0, 12}, nextBarText)
 	else
-		self:CDBar(1286043, {minBarDuration, maxBarDuration}, nextBarText)
+		self:CDBar(1286043, {minBarDuration, maxBarDuration, 12}, nextBarText)
 	end
 	if elapsedCast < 1.8 then
 		stage2Cast.savedPrismaticAfflictionTime = savedPrevPrismaticAffliction
@@ -1280,4 +1311,29 @@ function mod:PrismaticAffliction(elapsedCast) -- Dispels
 	end
 	extendCycloneBar(timers.prevPrismaticAffliction + 2.1, now)
 	self:PlaySound(1286043, "alarm")
+end
+
+function mod:FaerieFire() -- Tank Debuff
+	local now = GetTime()
+	if timers.prevFaerieFire > 0 and now - timers.prevFaerieFire < 25 then return end
+	timers.prevFaerieFire = now
+
+	local text = CL.count:format(self:GetRename(1288561), timers.faerieFireCount)
+	self:StopBar(text)
+	self:Message(1288561, "purple", text)
+	timers.faerieFireCount = timers.faerieFireCount + 1
+
+	local targetTime = now + 30.0
+	if timers.nextCrystallizeTime > 0 then
+		local checkCrystallize = timers.nextCrystallizeTime
+		while targetTime > checkCrystallize + 10.2 do
+			checkCrystallize = checkCrystallize + 45.0
+		end
+		if targetTime >= checkCrystallize and targetTime <= checkCrystallize + 10.2 then
+			targetTime = checkCrystallize + 10.0
+		end
+	end
+	timers.nextFaerieFireTime = targetTime
+	self:CDBar(1288561, {targetTime - now, nil, 10}, CL.count:format(self:GetRename(1288561), timers.faerieFireCount))
+	self:PlaySound(1288561, "info")
 end

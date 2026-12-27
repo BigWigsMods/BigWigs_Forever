@@ -25,6 +25,11 @@ local activeCast = {
 	spellID = nil,
 	powerType = nil,
 }
+local pendingFelKindlingRollback = {
+	isActive = false,
+	prevFelKindling = 0,
+	felKindlingCount = 1,
+}
 local activeCastBarSpellID = nil
 local activeBoss = "vaelorian"
 local encounterStartTime = 0
@@ -55,7 +60,7 @@ mod.displayName = L.bossName
 
 mod:SetRenames({
 	["adds"] = {CL.adds, original = false, notes = {CL.adds}}, -- Adds
-	[1290729] = {CL.dispels}, -- Fel Kindling (Dispels)
+	[1290729] = {CL.dispels, CL.cast:format(CL.dispels), notes = {CL.generalNote, CL.castTimerNote}, original = {1290729, CL.cast:format(mod:SpellName(1290729))}}, -- Fel Kindling (Dispels)
 	[1291019] = {1291019, CL.cast:format(mod:SpellName(1291019)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Metamorphosis
 	[1291080] = {1291080, CL.cast:format(mod:SpellName(1291080)), notes = {CL.generalNote, CL.castTimerNote}, original = false}, -- Boulder Toss
 	[1291107] = {CL.knockback, CL.cast:format(CL.knockback), notes = {CL.generalNote, CL.castTimerNote}, original = {1291107, CL.cast:format(mod:SpellName(1291107))}}, -- Avalanche Wave (Knockback)
@@ -67,21 +72,21 @@ mod:SetRenames({
 --
 
 mod:SetAuraData({
-	{1290729, soundOnApplied = "alert", dispel = "magic"}, -- Fel Kindling
+	{1290729, soundOnApplied = "alert", dispel = "magic", tip = CL.debuffPossibleAfterCastNote:format(mod:SpellName(1290729))}, -- Fel Kindling
 	{1290793, soundOnApplied = "warning", note = CL.tank_debuff}, -- Chaos Brand (Tank Debuff)
-	{1313148, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Fel Fire
+	{1313148, soundOnApplied = "underyou", note = CL.pools, tip = CL.debuffUnderYouNote}, -- Fel Fire (Pools)
 	{1313152, soundOnApplied = "alert", dispel = "curse"}, -- Curse of the Mountain
 	{1313153, soundOnApplied = "alert", dispel = "curse", mechanic = "rooted", tip = CL.postDebuffNote:format(mod:SpellName(1313152))}, -- Curse of the Mountain
 	{1291147, soundOnApplied = "warning", soundOnAppliedDose = "warning", note = CL.tank_debuff}, -- Phasic Rend (Tank Debuff)
 	{1313330, soundOnApplied = "alert", soundOnAppliedDose = "alert", dispel = "magic"}, -- Arcane Bloom
-	{1291383, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Arcane Bloom
+	{1291383, soundOnApplied = "underyou", note = CL.pools, tip = CL.debuffUnderYouNote}, -- Arcane Bloom (Pools)
 	{1294208, soundOnApplied = "info", dispel = "poison", mechanic = "snared", tip = CL.debuffHitByCastNote:format(mod:SpellName(1294189))}, -- Slow Poison
 })
 
 function mod:GetOptions()
 	return {
 		"adds",
-		1290729, -- Fel Kindling (Dispels)
+		{1290729, "CASTBAR"}, -- Fel Kindling (Dispels)
 		{1291019, "CASTBAR"}, -- Metamorphosis
 		{1291080, "CASTBAR"}, -- Boulder Toss
 		{1291107, "CASTBAR"}, -- Avalanche Wave (Knockback)
@@ -102,6 +107,11 @@ function mod:OnEncounterStart()
 		units = {},
 		spellID = nil,
 		powerType = nil,
+	}
+	pendingFelKindlingRollback = {
+		isActive = false,
+		prevFelKindling = 0,
+		felKindlingCount = 1,
 	}
 	activeCastBarSpellID = nil
 	activeBoss = "vaelorian"
@@ -130,6 +140,7 @@ function mod:OnEncounterStart()
 	self:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
 	self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START")
 	self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
+	self:RegisterEvent("UNIT_FLAGS")
 end
 
 --------------------------------------------------------------------------------
@@ -167,6 +178,11 @@ local function clearCastEntry(castBarID)
 			spellID = nil,
 			powerType = nil,
 		}
+		pendingFelKindlingRollback = {
+			isActive = false,
+			prevFelKindling = 0,
+			felKindlingCount = 1,
+		}
 		if activeCastBarSpellID then
 			mod:StopCastBar(activeCastBarSpellID, 2)
 			activeCastBarSpellID = nil
@@ -187,6 +203,17 @@ end
 local function stopAstraeaBars()
 	prismaticAegisCastBarIDs = {}
 	mod:StopBar(CL.count:format(mod:GetRename(1291148), prismaticAegisCount))
+end
+
+function mod:UNIT_FLAGS(_, unit)
+	if self:UnitLevel(unit) ~= -1 or UnitCanAttack("player", unit) then return end
+	if UnitPowerType(unit) == 0 then -- Vaelorian (Mana)
+		stopVaelorianBars()
+	elseif activeBoss == "basaltus" then
+		stopBasaltusBars()
+	elseif activeBoss == "astraea" then
+		stopAstraeaBars()
+	end
 end
 
 function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
@@ -227,6 +254,11 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		spellID = nil,
 		powerType = powerType,
 	}
+	pendingFelKindlingRollback = {
+		isActive = false,
+		prevFelKindling = 0,
+		felKindlingCount = 1,
+	}
 	activeCastBarSpellID = nil
 
 	if powerType == 0 then -- Vaelorian (Mana)
@@ -240,6 +272,16 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 			castSpellIDs[castBarID] = 1291019
 			activeCast.spellID = 1291019
 			self:Metamorphosis(0)
+		elseif activeBoss ~= "vaelorian" and canCastFelKindling and canCastMetamorphosis then
+			castSpellIDs[castBarID] = 1290729
+			activeCast.spellID = 1290729
+			pendingFelKindlingRollback = {
+				isActive = true,
+				prevFelKindling = prevFelKindling,
+				felKindlingCount = felKindlingCount,
+			}
+			self:FelKindling(0)
+			self:ScheduleCallback(METAMORPHOSIS_CHECK_CALLBACK_ID, 1.7, function() self:CheckMetamorphosisCast() end)
 		else
 			self:ScheduleCallback(METAMORPHOSIS_CHECK_CALLBACK_ID, 1.7, function() self:CheckMetamorphosisCast() end)
 		end
@@ -291,7 +333,7 @@ function mod:CheckBasaltusCast()
 end
 
 function mod:CheckMetamorphosisCast()
-	if not activeCast.start or activeCast.spellID then return end
+	if not activeCast.start or (activeCast.spellID and not pendingFelKindlingRollback.isActive) then return end
 	if not getActiveCastUnit() then
 		castCollector = {}
 		castSpellIDs = {}
@@ -301,7 +343,26 @@ function mod:CheckMetamorphosisCast()
 			spellID = nil,
 			powerType = nil,
 		}
+		pendingFelKindlingRollback = {
+			isActive = false,
+			prevFelKindling = 0,
+			felKindlingCount = 1,
+		}
 		return
+	end
+	if pendingFelKindlingRollback.isActive then
+		if activeCastBarSpellID == 1290729 then
+			self:StopCastBar(1290729, 2)
+			activeCastBarSpellID = nil
+		end
+		self:StopBar(CL.count:format(self:GetRename(1290729), felKindlingCount))
+		prevFelKindling = pendingFelKindlingRollback.prevFelKindling
+		felKindlingCount = pendingFelKindlingRollback.felKindlingCount
+		pendingFelKindlingRollback = {
+			isActive = false,
+			prevFelKindling = 0,
+			felKindlingCount = 1,
+		}
 	end
 	activeCast.spellID = 1291019
 	for trackedCastBarID in next, activeCast.units do
@@ -325,6 +386,11 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 			units = {},
 			spellID = nil,
 			powerType = nil,
+		}
+		pendingFelKindlingRollback = {
+			isActive = false,
+			prevFelKindling = 0,
+			felKindlingCount = 1,
 		}
 		activeCastBarSpellID = nil
 	else
@@ -399,6 +465,11 @@ function mod:FelKindling(elapsed) -- Dispels
 	local felKindlingText = CL.count:format(self:GetRename(1290729), felKindlingCount)
 	self:StopBar(felKindlingText)
 	self:Message(1290729, "yellow", felKindlingText)
+	local remainingCastSeconds = 1.5 - elapsed
+	if remainingCastSeconds > 0.3 then
+		self:CastBar(1290729, remainingCastSeconds, 2)
+		activeCastBarSpellID = 1290729
+	end
 	felKindlingCount = felKindlingCount + 1
 	self:CDBar(1290729, {41.3 - elapsed, nil, 15}, CL.count:format(self:GetRename(1290729), felKindlingCount))
 	self:PlaySound(1290729, "alert")

@@ -54,6 +54,11 @@ local direBearFormCount = 1
 local empoweringRoarCount = 1
 local ripCount = 1
 local tigersFuryCount = 1
+local massInsectSwarmCount = 1
+local barkskinCount = 1
+local baelinStunCount = 1
+local nextMassInsectSwarmTime = 0
+local nextBarkskinTime = 0
 local baelinState = "human"
 local prevModelChange = 0
 local prevDireCatForm = 0
@@ -68,6 +73,7 @@ local prevForceOfNature = 0
 
 local L = mod:SetDefaultLocale({
 	bossName = "Council of Thorns",
+	baelin = "Baelin", -- Baelin Ashleaf (NPC 250084)
 })
 mod.displayName = L.bossName
 
@@ -85,6 +91,9 @@ mod:SetRenames({
 	[1289145] = {CL.roar}, -- Empowering Roar (Roar)
 	[1289141] = {CL.bleed}, -- Rip (Bleed)
 	[1289238] = {CL.enrage}, -- Tiger's Fury (Enrage)
+	[1289133] = {CL.poison}, -- Mass Insect Swarm (Poison)
+	[1289143] = {CL.weakened}, -- Stun (Weakened)
+	[1289128] = {1289128}, -- Barkskin
 })
 
 --------------------------------------------------------------------------------
@@ -93,8 +102,8 @@ mod:SetRenames({
 
 mod:SetAuraData({
 	{1289130, soundOnApplied = "underyou", mechanic = "snared", tip = CL.debuffUnderYouNote}, -- Hurricane
-	{1289133, soundOnApplied = "alert", dispel = "poison"}, -- Mass Insect Swarm
-	{1280468, soundOnApplied = "alert", dispel = "magic"}, -- Moonfire
+	{1289133, soundOnApplied = "alert", dispel = "poison", note = CL.poison}, -- Mass Insect Swarm (Poison)
+	{1280468, soundOnApplied = "alert", dispel = "magic", note = CL.tank_debuff}, -- Moonfire (Tank Debuff)
 	{1335345, soundOnApplied = "underyou", note = CL.pools, tip = CL.debuffUnderYouNote}, -- Arcane Weakness (Pools)
 	{1289140, soundOnApplied = "info", dispel = "bleed", note = CL.tank_debuff}, -- Rake (Tank Debuff)
 	{1289141, soundOnApplied = "warning", dispel = "bleed", mechanic = "snared", note = CL.tank_debuff}, -- Rip (Tank Debuff)
@@ -113,6 +122,9 @@ function mod:GetOptions()
 		1289145, -- Empowering Roar (Roar)
 		{1289141, "TANK_HEALER"}, -- Rip (Bleed)
 		1289238, -- Tiger's Fury (Enrage)
+		1289133, -- Mass Insect Swarm (Poison)
+		1289143, -- Stun (Weakened)
+		{1289128, "OFF"}, -- Barkskin
 	}
 end
 
@@ -189,6 +201,9 @@ function mod:OnEncounterStart()
 	empoweringRoarCount = 1
 	ripCount = 1
 	tigersFuryCount = 1
+	massInsectSwarmCount = 1
+	barkskinCount = 1
+	baelinStunCount = 1
 	baelinState = "human"
 	prevModelChange = 0
 	prevDireCatForm = 0
@@ -207,11 +222,19 @@ function mod:OnEncounterStart()
 	self:CDBar(1280634, {20.2, nil, 10}, CL.count:format(self:GetRename(1280634), tranquilityCount)) -- Tranquility
 	self:ScheduleCallback(1280634, 23.0, function() self:TranquilityEnd(false, 2.4, true) end)
 
-	self:Bar(1289129, 30.3, CL.count:format(self:GetRename(1289129), hurricaneCount)) -- Hurricane
+	self:Bar(1289129, 30.0, CL.count:format(self:GetRename(1289129), hurricaneCount)) -- Hurricane
 	self:ScheduleCallback(1289129, 32.8, function() self:Hurricane(2.5, true) end)
 
 	self:Bar(1289145, 61.8, CL.count:format(self:GetRename(1289145), empoweringRoarCount)) -- Empowering Roar
 	self:ScheduleCallback(1289145, 61.8, function() self:EmpoweringRoar() end)
+
+	nextMassInsectSwarmTime = encounterStartTime + 46.25
+	self:Bar(1289133, 46.25, CL.count:format(self:GetRename(1289133), massInsectSwarmCount)) -- Mass Insect Swarm
+	self:ScheduleCallback(1289133, 46.25, function() self:MassInsectSwarm() end)
+
+	nextBarkskinTime = encounterStartTime + 10.91
+	self:Bar(1289128, 10.91, CL.count:format(self:GetRename(1289128), barkskinCount)) -- Barkskin
+	self:ScheduleCallback(1289128, 10.91, function() self:Barkskin() end)
 
 	scanRaidTargets()
 
@@ -232,6 +255,24 @@ end
 --------------------------------------------------------------------------------
 -- Event Handlers
 --
+
+local function extendMassInsectSwarmBar(minRemaining, now)
+	if nextMassInsectSwarmTime > now and minRemaining > 0 and nextMassInsectSwarmTime - now < minRemaining then
+		nextMassInsectSwarmTime = now + minRemaining
+		mod:CancelCallback(1289133)
+		mod:Bar(1289133, {minRemaining, 46.16}, CL.count:format(mod:GetRename(1289133), massInsectSwarmCount))
+		mod:ScheduleCallback(1289133, minRemaining, function() mod:MassInsectSwarm() end)
+	end
+end
+
+local function extendBarkskinBar(minRemaining, now)
+	if nextBarkskinTime > now and minRemaining > 0 and nextBarkskinTime - now < minRemaining then
+		nextBarkskinTime = now + minRemaining
+		mod:CancelCallback(1289128)
+		mod:Bar(1289128, {minRemaining, 20.65}, CL.count:format(mod:GetRename(1289128), barkskinCount))
+		mod:ScheduleCallback(1289128, minRemaining, function() mod:Barkskin() end)
+	end
+end
 
 local function isStarsurgeImmediate(castTime)
 	if isStarsurgeRetrying then
@@ -989,8 +1030,9 @@ function mod:Hurricane(offset, isFallback)
 		end
 		local nextHurricaneText = CL.count:format(self:GetRename(1289129), hurricaneCount)
 		self:StopBar(nextHurricaneText)
-		self:Bar(1289129, {48.6 - offset, 48.6}, nextHurricaneText)
+		self:Bar(1289129, {48.2 - offset, 48.2}, nextHurricaneText)
 		self:ScheduleCallback(1289129, 51.1 - offset, function() self:Hurricane(2.5, true) end)
+		extendBarkskinBar(3.65 - offset, now)
 		return
 	end
 
@@ -1003,8 +1045,11 @@ function mod:Hurricane(offset, isFallback)
 	end
 	self:PlaySound(1289129, "alarm")
 	hurricaneCount = hurricaneCount + 1
-	self:Bar(1289129, 48.6 - offset, CL.count:format(self:GetRename(1289129), hurricaneCount))
+	self:Bar(1289129, 48.2 - offset, CL.count:format(self:GetRename(1289129), hurricaneCount))
 	self:ScheduleCallback(1289129, 51.1 - offset, function() self:Hurricane(2.5, true) end)
+	if not isFallback then
+		extendBarkskinBar(3.65 - offset, now)
+	end
 end
 
 function mod:StarsurgeCast(elapsed, unit)
@@ -1022,6 +1067,7 @@ function mod:StarsurgeCast(elapsed, unit)
 		starsongCast.isCastBarActive = true
 	end
 	self:PlaySound(1280472, "alert")
+	extendMassInsectSwarmBar(3.5 - elapsed, now)
 end
 
 function mod:StarsurgeLanded(unit, wasCastAlerted)
@@ -1040,6 +1086,7 @@ function mod:StarsurgeLanded(unit, wasCastAlerted)
 	end
 	starsurgeCount = starsurgeCount + 1
 	self:CDBar(1280472, {20.0, nil, 10}, CL.count:format(self:GetRename(1280472), starsurgeCount))
+	extendMassInsectSwarmBar(0.5, now)
 end
 
 function mod:ForceOfNature(offset) -- Adds
@@ -1138,6 +1185,9 @@ function mod:DireCatForm(offset)
 
 	local direCatFormText = CL.count:format(self:GetRename(1289136), direCatFormCount)
 	self:StopBar(direCatFormText)
+	if baelinStunCount > 1 then
+		self:StopBar(CL.count:format(self:GetRename(1289143), baelinStunCount - 1))
+	end
 	self:Message(1289136, "cyan", direCatFormText)
 	direCatFormCount = direCatFormCount + 1
 	self:Bar(1289137, 30.0 - offset, CL.count:format(self:GetRename(1289137), direBearFormCount))
@@ -1184,13 +1234,19 @@ function mod:DireBearForm(offset)
 	self:PlaySound(1289137, "info")
 end
 
-function mod:BaelinStun(offset)
+function mod:BaelinStun(offset) -- Weakened
 	offset = offset or 0
 	local now = GetTime()
 	if prevBaelinStun > 0 and now - prevBaelinStun < 20 then return end
 	prevBaelinStun = now - offset
 	baelinState = "human"
 	self:CancelCallback(BAELIN_STUN_CALLBACK_ID)
+
+	local weakenedText = CL.count:format(self:GetRename(1289143), baelinStunCount)
+	self:Message(1289143, "green", CL.other:format(weakenedText, L.baelin))
+	self:Bar(1289143, 10.0 - offset, weakenedText)
+	baelinStunCount = baelinStunCount + 1
+	self:PlaySound(1289143, "info")
 
 	local nextDireCatFormText = CL.count:format(self:GetRename(1289136), direCatFormCount)
 	self:StopBar(nextDireCatFormText)
@@ -1226,4 +1282,28 @@ function mod:TigersFury() -- Enrage
 	self:Message(1289238, "orange", tigersFuryText)
 	tigersFuryCount = tigersFuryCount + 1
 	self:PlaySound(1289238, "info")
+end
+
+function mod:MassInsectSwarm() -- Poison
+	local now = GetTime()
+	local massInsectSwarmText = CL.count:format(self:GetRename(1289133), massInsectSwarmCount)
+	self:StopBar(massInsectSwarmText)
+	self:Message(1289133, "yellow", massInsectSwarmText)
+	massInsectSwarmCount = massInsectSwarmCount + 1
+	nextMassInsectSwarmTime = now + 46.16
+	self:Bar(1289133, 46.16, CL.count:format(self:GetRename(1289133), massInsectSwarmCount))
+	self:ScheduleCallback(1289133, 46.16, function() self:MassInsectSwarm() end)
+	self:PlaySound(1289133, "info")
+end
+
+function mod:Barkskin()
+	local now = GetTime()
+	local barkskinText = CL.count:format(self:GetRename(1289128), barkskinCount)
+	self:StopBar(barkskinText)
+	self:Message(1289128, "cyan", barkskinText)
+	barkskinCount = barkskinCount + 1
+	nextBarkskinTime = now + 20.65
+	self:Bar(1289128, 20.65, CL.count:format(self:GetRename(1289128), barkskinCount))
+	self:ScheduleCallback(1289128, 20.65, function() self:Barkskin() end)
+	self:PlaySound(1289128, "info")
 end

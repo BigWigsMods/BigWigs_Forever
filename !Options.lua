@@ -80,6 +80,7 @@ BigWigs:AddSounds("Priestess of the Eclipse", {
 BigWigs:AddColors("The Restoration of Ala'ro", {
 	[1286043] = "red",
 	[1288490] = "orange",
+	[1288561] = "purple",
 	[1289916] = "yellow",
 	[1293889] = "cyan",
 	[1306794] = "red",
@@ -91,6 +92,7 @@ BigWigs:AddColors("The Restoration of Ala'ro", {
 BigWigs:AddSounds("The Restoration of Ala'ro", {
 	[1286043] = "alarm",
 	[1288490] = "alert",
+	[1288561] = "info",
 	[1289916] = "warning",
 	[1293889] = "info",
 	[1306794] = "warning",
@@ -163,10 +165,13 @@ BigWigs:AddColors("Council of Thorns", {
 	[1280472] = {"blue","red"},
 	[1280634] = "red",
 	[1281765] = "yellow",
+	[1289128] = "cyan",
 	[1289129] = "orange",
+	[1289133] = "yellow",
 	[1289136] = "cyan",
 	[1289137] = "cyan",
 	[1289141] = "purple",
+	[1289143] = "green",
 	[1289145] = "purple",
 	[1289238] = "orange",
 })
@@ -175,10 +180,13 @@ BigWigs:AddSounds("Council of Thorns", {
 	[1280472] = "alert",
 	[1280634] = "warning",
 	[1281765] = "info",
+	[1289128] = "info",
 	[1289129] = "alarm",
+	[1289133] = "info",
 	[1289136] = "info",
 	[1289137] = "info",
 	[1289141] = "alert",
+	[1289143] = "info",
 	[1289145] = "long",
 	[1289238] = "info",
 })
@@ -318,12 +326,12 @@ BigWigs:AddSounds("Ravus and Darlissa", {
 
 BigWigs:AddColors("Del'lynar Songwood", {
 	[1295752] = {"blue","red"},
-	[1297898] = "orange",
+	[1296945] = "orange",
 })
 
 BigWigs:AddSounds("Del'lynar Songwood", {
 	[1295752] = "warning",
-	[1297898] = "long",
+	[1296945] = "long",
 })
 
 BigWigs:AddColors("Sonya Darkhallow", {
@@ -331,8 +339,8 @@ BigWigs:AddColors("Sonya Darkhallow", {
 	[1292396] = "yellow",
 	[1292753] = {"blue","purple"},
 	[1292832] = "green",
-	[1292836] = "cyan",
 	[1292989] = "cyan",
+	[1295565] = "cyan",
 	[1305053] = "orange",
 	["berserk"] = {"orange","red"},
 })
@@ -342,8 +350,8 @@ BigWigs:AddSounds("Sonya Darkhallow", {
 	[1292396] = "alert",
 	[1292753] = "info",
 	[1292832] = "info",
-	[1292836] = "long",
 	[1292989] = "long",
+	[1295565] = "long",
 	[1305053] = "warning",
 	["berserk"] = "alarm",
 })

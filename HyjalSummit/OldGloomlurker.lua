@@ -15,19 +15,16 @@ mod:SetAllowWin(true)
 local RAID_TARGET_POLL_CALLBACK_ID = 1
 
 local castCollector = {}
-local castSpellIDs = {}
 local activeCast = {
 	start = nil,
 	units = {},
-	spellID = nil,
 }
-local isBeseechCastBarActive = false
+local isBeseechTheMistsCastBarActive = false
 local availableBossUnits = {}
 local polledBoss = {
 	unit = nil,
 	castBarID = nil,
 	castStart = nil,
-	castSpellID = nil,
 	ignoredCastBarID = nil,
 }
 local gruesomeWailCount = 1
@@ -100,9 +97,8 @@ end
 
 function mod:OnEncounterStart()
 	castCollector = {}
-	castSpellIDs = {}
 	activeCast = { units = {} }
-	isBeseechCastBarActive = false
+	isBeseechTheMistsCastBarActive = false
 	availableBossUnits = {}
 	polledBoss = {}
 	gruesomeWailCount = 1
@@ -144,7 +140,6 @@ local function getActiveCastUnit()
 		end
 		activeCast.units[trackedCastBarID] = nil
 		castCollector[trackedCastBarID] = nil
-		castSpellIDs[trackedCastBarID] = nil
 	end
 	activeCast = { units = {} }
 	return nil
@@ -154,18 +149,16 @@ local function clearCastEntry(castBarID)
 	if not castBarID then return end
 	local castStart = castCollector[castBarID]
 	castCollector[castBarID] = nil
-	castSpellIDs[castBarID] = nil
 	activeCast.units[castBarID] = nil
 	if castStart and activeCast.start == castStart then
 		if getActiveCastUnit() then
 			return
 		end
-		if isBeseechCastBarActive then
+		if isBeseechTheMistsCastBarActive then
 			mod:StopCastBar(1315307, 2)
-			isBeseechCastBarActive = false
+			isBeseechTheMistsCastBarActive = false
 		end
 		castCollector = {}
-		castSpellIDs = {}
 	end
 end
 
@@ -173,21 +166,8 @@ local function onBossCastStart(now, offset)
 	local castTime = now - offset
 	if castTime - prevBeseechTheMists > 20 then
 		mod:BeseechTheMists(offset)
-		return 1315307
 	elseif isPrevBeseechTheMistsFallback and castTime - prevBeseechTheMists < 10 then
 		mod:BeseechTheMists(offset, true)
-		return 1315307
-	end
-	return nil
-end
-
-local function onBossCastEnd(now, castDuration, offset)
-	if castDuration >= 2.0 then -- Beseech the Mists (3.0s)
-		if now - prevBeseechTheMists > 20 then
-			mod:BeseechTheMists(offset)
-		elseif isPrevBeseechTheMistsFallback and now - prevBeseechTheMists < 10 then
-			mod:BeseechTheMists(offset, true)
-		end
 	end
 end
 
@@ -219,13 +199,10 @@ local function resumePolledCast(castBarID, unit)
 	activeCast = {
 		start = polledBoss.castStart,
 		units = { [castBarID] = unit },
-		spellID = polledBoss.castSpellID,
 	}
 	castCollector = { [castBarID] = polledBoss.castStart }
-	castSpellIDs = { [castBarID] = polledBoss.castSpellID }
 	polledBoss.ignoredCastBarID = polledBoss.castBarID
 	polledBoss.castStart = nil
-	polledBoss.castSpellID = nil
 end
 
 function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
@@ -235,7 +212,6 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	if not castGUID then
 		if activeCast.start and now - activeCast.start < 4.0 then
 			castCollector[castBarID] = activeCast.start
-			castSpellIDs[castBarID] = activeCast.spellID
 			activeCast.units[castBarID] = unit
 		elseif polledBoss.castStart and now - polledBoss.castStart < 4.0 then
 			resumePolledCast(castBarID, unit)
@@ -245,45 +221,32 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 
 	if activeCast.start and now - activeCast.start < 0.8 then
 		castCollector[castBarID] = activeCast.start
-		castSpellIDs[castBarID] = activeCast.spellID
 		activeCast.units[castBarID] = unit
 		return
 	end
 
-	if polledBoss.castStart and now - polledBoss.castStart < 0.8 and polledBoss.castSpellID then
+	if polledBoss.castStart and now - polledBoss.castStart < 0.8 then
 		resumePolledCast(castBarID, unit)
 		return
 	end
 	polledBoss.castStart = nil
-	polledBoss.castSpellID = nil
 
 	activeCast = {
 		start = now,
 		units = { [castBarID] = unit },
 	}
-	isBeseechCastBarActive = false
+	isBeseechTheMistsCastBarActive = false
 	castCollector = { [castBarID] = now }
-	castSpellIDs = {}
 
-	local castSpellID = onBossCastStart(now, 0)
-	activeCast.spellID = castSpellID
-	castSpellIDs[castBarID] = castSpellID
+	onBossCastStart(now, 0)
 end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
-	local castStart = castCollector[castBarID]
-	if not castStart then return end
-	local castSpellID = castSpellIDs[castBarID]
+	if not castCollector[castBarID] then return end
 	activeCast = { units = {} }
-	isBeseechCastBarActive = false
+	isBeseechTheMistsCastBarActive = false
 	castCollector = {}
-	castSpellIDs = {}
-	if castSpellID then return end
-
-	local now = GetTime()
-	local castDuration = now - castStart
-	onBossCastEnd(now, castDuration, castDuration)
 end
 
 function mod:UNIT_SPELLCAST_STOP(_, _, _, _, castBarID)
@@ -317,7 +280,6 @@ function mod:PollRaidTargets()
 	local now = GetTime()
 	if activeCast.start and getActiveCastUnit() then
 		polledBoss.castStart = nil
-		polledBoss.castSpellID = nil
 		if polledBoss.unit and UnitCanAttack("player", polledBoss.unit) and self:UnitLevel(polledBoss.unit) == -1 and not UnitIsDead(polledBoss.unit) then
 			local activeCastBarID = self:UnitCastBarID(polledBoss.unit)
 			polledBoss.castBarID = activeCastBarID
@@ -360,7 +322,7 @@ function mod:PollRaidTargets()
 					if not polledBoss.castStart then
 						polledBoss.castStart = now - 0.1
 						polledBoss.castBarID = currentCastBarID
-						polledBoss.castSpellID = onBossCastStart(now, 0.1)
+						onBossCastStart(now, 0.1)
 					elseif currentCastBarID ~= polledBoss.castBarID then
 						polledBoss.castBarID = currentCastBarID
 					end
@@ -368,16 +330,9 @@ function mod:PollRaidTargets()
 			else
 				polledBoss.ignoredCastBarID = nil
 				if polledBoss.castStart then
-					local castDuration = (now - 0.1) - polledBoss.castStart
-					local elapsedFromStart = now - polledBoss.castStart
-					local castSpellID = polledBoss.castSpellID
 					polledBoss.castStart = nil
 					polledBoss.castBarID = nil
-					polledBoss.castSpellID = nil
-					isBeseechCastBarActive = false
-					if not castSpellID then
-						onBossCastEnd(now, castDuration, elapsedFromStart)
-					end
+					isBeseechTheMistsCastBarActive = false
 				end
 			end
 
@@ -395,9 +350,9 @@ function mod:GruesomeWail(offset)
 	local now = GetTime()
 	prevGruesomeWail = now - offset
 
-	local text = CL.count:format(self:GetRename(1271848), gruesomeWailCount)
-	self:StopBar(text)
-	self:Message(1271848, "orange", text)
+	local gruesomeWailText = CL.count:format(self:GetRename(1271848), gruesomeWailCount)
+	self:StopBar(gruesomeWailText)
+	self:Message(1271848, "orange", gruesomeWailText)
 	gruesomeWailCount = gruesomeWailCount + 1
 	nextGruesomeWailTime = prevGruesomeWail + 15.6
 	self:CDBar(1271848, 15.6 - offset, CL.count:format(self:GetRename(1271848), gruesomeWailCount))
@@ -417,12 +372,12 @@ function mod:BeseechTheMists(offset, isSilent, isFallback) -- Add
 	isPrevBeseechTheMistsFallback = isFallback and true or false
 
 	if not isSilent then
-		local text = CL.count:format(self:GetRename(1315307), beseechTheMistsCount)
-		self:StopBar(text)
-		self:Message(1315307, "yellow", text)
+		local beseechTheMistsText = CL.count:format(self:GetRename(1315307), beseechTheMistsCount)
+		self:StopBar(beseechTheMistsText)
+		self:Message(1315307, "yellow", beseechTheMistsText)
 		if not isFallback and offset < 2.5 then
 			self:CastBar(1315307, 3 - offset, 2)
-			isBeseechCastBarActive = true
+			isBeseechTheMistsCastBarActive = true
 		end
 		beseechTheMistsCount = beseechTheMistsCount + 1
 		self:PlaySound(1315307, "long")

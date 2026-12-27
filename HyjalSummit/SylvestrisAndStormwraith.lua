@@ -23,6 +23,10 @@ local prevChargedShot = 0
 local prevRicochet = 0
 local prevChargedShotBeforeCast = nil
 local activeChargedShotNextBarText = nil
+local isRicochetTentative = false
+local prevRicochetBeforeCast = nil
+local activeRicochetNextBarText = nil
+local registeredTargetUnits = {}
 local stageStartTime = 0
 local lastStageFlagTime = 0
 
@@ -56,7 +60,7 @@ mod:SetRenames({
 mod:SetAuraData({
 	{1272606, soundOnApplied = "underyou", tip = CL.debuffUnderYouNote}, -- Rain of Arrows
 	{1272962, soundOnApplied = "alert", mechanic = "snared"}, -- Storm Leap
-	{1272973, soundOnApplied = "alert", dispel = "curse"}, -- Ruination
+	{1272973, soundOnApplied = "alert", dispel = "curse", note = CL.curse}, -- Ruination (Curse)
 	{1272982, soundOnApplied = "warning", soundOnAppliedDose = "warning", dispel = "bleed", note = CL.tank_debuff}, -- Rupture (Tank Debuff)
 })
 
@@ -83,6 +87,10 @@ function mod:OnEncounterStart()
 	prevRicochet = 0
 	prevChargedShotBeforeCast = nil
 	activeChargedShotNextBarText = nil
+	isRicochetTentative = false
+	prevRicochetBeforeCast = nil
+	activeRicochetNextBarText = nil
+	registeredTargetUnits = {}
 	stageStartTime = GetTime()
 	lastStageFlagTime = 0
 
@@ -102,6 +110,13 @@ end
 --------------------------------------------------------------------------------
 -- Event Handlers
 --
+
+local function unregisterTargetUnitEvents()
+	for trackedUnit in next, registeredTargetUnits do
+		mod:UnregisterUnitEvent("UNIT_TARGET", trackedUnit)
+		registeredTargetUnits[trackedUnit] = nil
+	end
+end
 
 local function getActiveCastUnit()
 	for trackedCastBarID, unit in next, activeCast.units do
@@ -125,6 +140,7 @@ local function clearCastEntry(castBarID)
 	if castStart and activeCast.start == castStart then
 		if getActiveCastUnit() then return end
 		mod:CancelCallback(1272771)
+		unregisterTargetUnitEvents()
 		if activeCast.spellID == 1272771 and prevChargedShotBeforeCast then
 			if activeChargedShotNextBarText then
 				mod:StopBar(activeChargedShotNextBarText)
@@ -133,7 +149,18 @@ local function clearCastEntry(castBarID)
 			prevChargedShot = prevChargedShotBeforeCast
 			prevChargedShotBeforeCast = nil
 			chargedShotCount = chargedShotCount - 1
+		elseif isRicochetTentative and prevRicochetBeforeCast then
+			if activeRicochetNextBarText then
+				mod:StopBar(activeRicochetNextBarText)
+				activeRicochetNextBarText = nil
+			end
+			prevRicochet = prevRicochetBeforeCast
+			prevRicochetBeforeCast = nil
+			ricochetCount = ricochetCount - 1
 		end
+		isRicochetTentative = false
+		prevRicochetBeforeCast = nil
+		activeRicochetNextBarText = nil
 		castCollector = {}
 		castSpellIDs = {}
 		activeCast = { start = nil, units = {}, spellID = nil }
@@ -178,6 +205,10 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 			castCollector[castBarID] = activeCast.start
 			castSpellIDs[castBarID] = activeCast.spellID
 			activeCast.units[castBarID] = unit
+			if not activeCast.spellID and now - activeCast.start < 0.6 and not registeredTargetUnits[unit] then
+				registeredTargetUnits[unit] = true
+				self:RegisterUnitEvent("UNIT_TARGET", nil, unit)
+			end
 		end
 		return
 	end
@@ -187,6 +218,10 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 			castCollector[castBarID] = activeCast.start
 			castSpellIDs[castBarID] = activeCast.spellID
 			activeCast.units[castBarID] = unit
+			if not activeCast.spellID and now - activeCast.start < 0.6 and not registeredTargetUnits[unit] then
+				registeredTargetUnits[unit] = true
+				self:RegisterUnitEvent("UNIT_TARGET", nil, unit)
+			end
 			return
 		elseif activeCast.spellID and ((prevChargedShot > 0 and now - prevChargedShot < 3.9) or (prevRicochet > 0 and now - prevRicochet < 1.9)) then
 			return
@@ -194,12 +229,16 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	end
 
 	self:CancelCallback(1272771)
+	unregisterTargetUnitEvents()
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
 	activeCast = { start = now, units = { [castBarID] = unit }, spellID = nil }
 	activeCastBarSpellID = nil
 	prevChargedShotBeforeCast = nil
 	activeChargedShotNextBarText = nil
+	isRicochetTentative = false
+	prevRicochetBeforeCast = nil
+	activeRicochetNextBarText = nil
 
 	if (prevChargedShot > 0 and now - prevChargedShot < 13.8) or now - stageStartTime < 10.0 then
 		castSpellIDs[castBarID] = 1272758
@@ -210,19 +249,69 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		activeCast.spellID = 1272771
 		self:ChargedShot(0, unit)
 	else
+		registeredTargetUnits[unit] = true
+		self:RegisterUnitEvent("UNIT_TARGET", nil, unit)
 		self:ScheduleCallback(1272771, 2.5, function() self:CheckChargedShot() end)
 	end
 end
 
+function mod:UNIT_TARGET(_, unit)
+	if not activeCast.start or activeCast.spellID then
+		unregisterTargetUnitEvents()
+		return
+	end
+	local now = GetTime()
+	local elapsed = now - activeCast.start
+	if elapsed >= 0.6 then
+		unregisterTargetUnitEvents()
+		return
+	end
+	local isMatchedCastUnit = false
+	for trackedCastBarID, trackedUnit in next, activeCast.units do
+		if trackedUnit == unit and self:UnitCastBarID(unit) == trackedCastBarID then
+			isMatchedCastUnit = true
+			break
+		end
+	end
+	if not isMatchedCastUnit or not UnitExists(unit .. "target") then return end
+	unregisterTargetUnitEvents()
+	activeCast.spellID = 1272758
+	for trackedCastBarID in next, activeCast.units do
+		castSpellIDs[trackedCastBarID] = 1272758
+	end
+	isRicochetTentative = true
+	self:Ricochet(elapsed, unit, true)
+end
+
 function mod:CheckChargedShot()
-	if not activeCast.start or activeCast.spellID then return end
+	unregisterTargetUnitEvents()
+	if not activeCast.start or (activeCast.spellID and not isRicochetTentative) then return end
 	local activeUnit = getActiveCastUnit()
 	if not activeUnit then
 		castCollector = {}
 		castSpellIDs = {}
 		activeCast = { start = nil, units = {}, spellID = nil }
 		activeCastBarSpellID = nil
+		isRicochetTentative = false
+		prevRicochetBeforeCast = nil
+		activeRicochetNextBarText = nil
 		return
+	end
+	if isRicochetTentative then
+		if activeCastBarSpellID == 1272758 then
+			self:StopCastBar(1272758, 2)
+			activeCastBarSpellID = nil
+		end
+		if activeRicochetNextBarText then
+			self:StopBar(activeRicochetNextBarText)
+			activeRicochetNextBarText = nil
+		end
+		if prevRicochetBeforeCast then
+			prevRicochet = prevRicochetBeforeCast
+			prevRicochetBeforeCast = nil
+			ricochetCount = ricochetCount - 1
+		end
+		isRicochetTentative = false
 	end
 	activeCast.spellID = 1272771
 	for trackedCastBarID in next, activeCast.units do
@@ -238,12 +327,16 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	local classifiedSpellID = castSpellIDs[castBarID]
 	if activeCast.units[castBarID] or (castStart and activeCast.start == castStart) then
 		self:CancelCallback(1272771)
+		unregisterTargetUnitEvents()
 		castCollector = {}
 		castSpellIDs = {}
 		activeCast = { start = nil, units = {}, spellID = nil }
 		activeCastBarSpellID = nil
 		prevChargedShotBeforeCast = nil
 		activeChargedShotNextBarText = nil
+		isRicochetTentative = false
+		prevRicochetBeforeCast = nil
+		activeRicochetNextBarText = nil
 	else
 		castCollector[castBarID] = nil
 		castSpellIDs[castBarID] = nil
@@ -272,12 +365,16 @@ function mod:Stage2(transitionTime)
 	self:SetStage(2)
 	stageStartTime = transitionTime or GetTime()
 	self:CancelCallback(1272771)
+	unregisterTargetUnitEvents()
 
 	castCollector = {}
 	castSpellIDs = {}
 	activeCast = { start = nil, units = {}, spellID = nil }
 	prevChargedShotBeforeCast = nil
 	activeChargedShotNextBarText = nil
+	isRicochetTentative = false
+	prevRicochetBeforeCast = nil
+	activeRicochetNextBarText = nil
 	if activeCastBarSpellID then
 		self:StopCastBar(activeCastBarSpellID, 2)
 		activeCastBarSpellID = nil
@@ -330,10 +427,11 @@ function mod:ChargedShot(elapsed, unit) -- Tank Hit
 	self:PlaySound(1272771, "warning")
 end
 
-function mod:Ricochet(elapsed, unit)
+function mod:Ricochet(elapsed, unit, isTentative)
 	elapsed = elapsed or 0
 	local now = GetTime()
 	if prevRicochet > 0 and now - prevRicochet < 6 then return end
+	local savedPrevRicochet = prevRicochet
 	prevRicochet = now - elapsed
 
 	local ricochetText = CL.count:format(self:GetRename(1272758), ricochetCount)
@@ -345,6 +443,11 @@ function mod:Ricochet(elapsed, unit)
 		activeCastBarSpellID = 1272758
 	end
 	ricochetCount = ricochetCount + 1
-	self:CDBar(1272758, {8.1 - elapsed, nil, 10}, CL.count:format(self:GetRename(1272758), ricochetCount))
+	local nextRicochetText = CL.count:format(self:GetRename(1272758), ricochetCount)
+	self:CDBar(1272758, {8.1 - elapsed, nil, 10}, nextRicochetText)
+	if isTentative then
+		prevRicochetBeforeCast = savedPrevRicochet
+		activeRicochetNextBarText = nextRicochetText
+	end
 	self:PlaySound(1272758, "alert")
 end
