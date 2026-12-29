@@ -229,6 +229,13 @@ BigWigs:AddSounds("The Wild King", {
 	["stages"] = "long",
 })
 
+BigWigs:AddColors("Hyjal Summit Trash", {
+	["flight"] = "cyan",
+})
+
+BigWigs:AddSounds("Hyjal Summit Trash", {
+})
+
 BigWigs:AddColors("Onyxia", {
 	[18392] = {"blue","yellow"},
 	[18435] = "orange",

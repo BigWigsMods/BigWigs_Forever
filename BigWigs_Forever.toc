@@ -53,6 +53,7 @@ HyjalSummit\SylvestrisAndStormwraith.lua
 HyjalSummit\CouncilOfThorns.lua
 HyjalSummit\NythusTheDreambound.lua
 HyjalSummit\TheWildKing.lua
+HyjalSummit\Trash.lua
 OnyxiasLair\Onyxia.lua
 TheBarrowDeeps\Chillhowl.lua
 TheBarrowDeeps\KhalithTheDreadspinner.lua
