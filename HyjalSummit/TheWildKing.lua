@@ -48,6 +48,7 @@ local prevAssimilation = 0
 
 local L = mod:SetDefaultLocale({
 	bossName = "The Wild King",
+	warmup_icon = "achievement_character_nightelf_male",
 	human_form = "Human Form",
 	human_form_desc = "Warn when the Wild King is in Human Form and show a timer until the next Human Form.",
 	human_form_icon = "achievement_character_nightelf_male",
@@ -64,6 +65,7 @@ mod.displayName = L.bossName
 --
 
 mod:SetRenames({
+	["warmup"] = {CL.active, notes = {CL.timerNote}, original = false}, -- Warmup
 	["stages"] = {CL.percent:format(45, CL.stage:format(2)), notes = {CL.messageSpecificHealth:format(45)}, original = false}, -- Stages
 	["human_form"] = {L.human_form, original = false}, -- Human Form
 	["beast_form"] = {L.beast_form, original = false}, -- Beast Form
@@ -93,6 +95,7 @@ mod:SetAuraData({
 
 function mod:GetOptions()
 	return {
+		"warmup",
 		"stages",
 		1269047, -- Convoke the Spirits (Spirit)
 		{1327369, "ME_ONLY", "ME_ONLY_EMPHASIZE"}, -- Fixate (Fixate)
@@ -140,6 +143,7 @@ function mod:OnEncounterStart()
 	prevAssimilation = 0
 
 	self:SetStage(1)
+	self:StopBar(self:GetRename("warmup"))
 
 	self:Message("human_form", "cyan", self:GetRename("human_form"), L.human_form_icon)
 	self:PlaySound("human_form", "info")
@@ -156,6 +160,10 @@ end
 --------------------------------------------------------------------------------
 -- Event Handlers
 --
+
+function mod:Warmup() -- Called from trash module
+	self:Bar("warmup", 62.8, self:GetRename("warmup"), L.warmup_icon)
+end
 
 local function getActiveCastUnit()
 	for trackedCastBarID, unit in next, activeCast.units do

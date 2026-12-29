@@ -58,11 +58,29 @@ end
 --
 
 function mod:ENCOUNTER_END(_, encounterID, _, _, _, status)
-	local duration = status == 1 and LANDING_DURATIONS[encounterID]
-	if duration then
-		self:Bar("flight", duration, CL.landing, L.flight_icon)
-		-- The flight option counts down by default, so cancel the countdown on this bar without adding a separate option for the landing wait
-		self:SendMessage("BigWigs_StopCountdown", self, CL.landing)
+	if encounterID == 3348 and status == 1 then -- Nythus the Dreambound
+		-- Wait 2s so Nythus's post-win yell doesn't trigger the Wild King warmup
+		self:ScheduleCallback(3348, 2, function()
+			self:RegisterEvent("CHAT_MSG_MONSTER_YELL")
+		end)
+	elseif status == 1 then
+		local duration = LANDING_DURATIONS[encounterID]
+		if duration then
+			self:Bar("flight", duration, CL.landing, L.flight_icon)
+			-- The flight option counts down by default, so cancel the countdown on this bar without adding a separate option for the landing wait
+			self:SendMessage("BigWigs_StopCountdown", self, CL.landing)
+		end
+	end
+end
+
+function mod:CHAT_MSG_MONSTER_YELL()
+	if not self:IsAnyEncounterInProgress() then
+		self:UnregisterEvent("CHAT_MSG_MONSTER_YELL")
+		local wildKingModule = BigWigs:GetBossModule("The Wild King", true)
+		if wildKingModule then
+			wildKingModule:Enable()
+			wildKingModule:Warmup()
+		end
 	end
 end
 
