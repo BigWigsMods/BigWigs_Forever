@@ -10,6 +10,12 @@ mod:SetTrashModule(true)
 -- Locals
 --
 
+local LANDING_DURATIONS = {
+	[3340] = 37.4, -- Sylvestris and Stormwraith
+	[3346] = 24.7, -- Kathris the Haunted
+	[3343] = 10.0, -- Tracker Stillwind
+}
+
 local FLIGHT_DURATIONS = {
 	[260756] = 41.7, -- Verdant Labyrinth (after Sylvestris and Stormwraith)
 	[260729] = 61.2, -- The Undergrove (after Kathris the Haunted)
@@ -43,12 +49,22 @@ function mod:GetOptions()
 end
 
 function mod:OnBossEnable()
+	self:RegisterEvent("ENCOUNTER_END")
 	self:RegisterUnitEvent("UNIT_ENTERED_VEHICLE", nil, "player")
 end
 
 --------------------------------------------------------------------------------
 -- Event Handlers
 --
+
+function mod:ENCOUNTER_END(_, encounterID, _, _, _, status)
+	local duration = status == 1 and LANDING_DURATIONS[encounterID]
+	if duration then
+		self:Bar("flight", duration, CL.landing, L.flight_icon)
+		-- The flight option counts down by default, so cancel the countdown on this bar without adding a separate option for the landing wait
+		self:SendMessage("BigWigs_StopCountdown", self, CL.landing)
+	end
+end
 
 function mod:UNIT_ENTERED_VEHICLE(_, _, _, _, _, vehicleGUID)
 	local vehicleID = self:MobId(vehicleGUID)
