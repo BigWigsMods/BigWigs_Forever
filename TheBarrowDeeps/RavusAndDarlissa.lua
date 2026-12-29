@@ -13,16 +13,18 @@ mod:SetUsesRangeChecks(true)
 -- Locals
 --
 
+local RAID_TARGET_POLL_CALLBACK_ID = 1
+
 local castCollector = {}
 local activeCast = {
 	start = nil,
 	units = {},
 }
 local isPassionNovaCastBarActive = false
-local passionNovaCount = 1
+local availableBossUnits = {}
+local displayedPassionNovaTime = nil
 local outWithABangCount = 1
 local primalAttractionCount = 1
-local prevPassionNovaWave = 0
 local prevPassionNovaAlert = 0
 local prevPrimalAttraction = 0
 local nextOutWithABangTime = 0
@@ -69,14 +71,60 @@ end
 -- Initialization
 --
 
+local function pollRaidTargetsCallback()
+	mod:PollRaidTargets()
+end
+
+local function trackBossUnit(unit, now)
+	if mod:UnitLevel(unit) ~= -1 or UnitIsDead(unit) then
+		availableBossUnits[unit] = nil
+		return
+	end
+	local initialCastBarID = mod:UnitCastBarID(unit)
+	local nextPassionNovaTime = nil
+	local maxDuration = nil
+	local maxQueueDuration = nil
+	if pullTime > 0 and now - pullTime < 15.0 then
+		nextPassionNovaTime = pullTime + 15.4
+		maxDuration = 15.4
+		maxQueueDuration = 7
+	end
+	availableBossUnits[unit] = {
+		castBarID = initialCastBarID,
+		castStart = initialCastBarID and now or nil,
+		nextPassionNovaTime = nextPassionNovaTime,
+		maxDuration = maxDuration,
+		maxQueueDuration = maxQueueDuration,
+	}
+	if not mod:HasCallback(RAID_TARGET_POLL_CALLBACK_ID) then
+		mod:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
+	end
+end
+
+local function scanRaidTargets(now)
+	availableBossUnits = {}
+	local targetList, count = mod:GetTargetList()
+	for i = 1, count do
+		local scanUnit = targetList[i]
+		if scanUnit ~= "mouseover" and mod:UnitLevel(scanUnit) == -1 and not UnitIsDead(scanUnit) then
+			trackBossUnit(scanUnit, now)
+		end
+	end
+	if next(availableBossUnits) then
+		mod:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
+	else
+		mod:CancelCallback(RAID_TARGET_POLL_CALLBACK_ID)
+	end
+end
+
 function mod:OnEncounterStart()
 	castCollector = {}
 	activeCast = { units = {} }
 	isPassionNovaCastBarActive = false
-	passionNovaCount = 1
+	availableBossUnits = {}
+	displayedPassionNovaTime = nil
 	outWithABangCount = 1
 	primalAttractionCount = 1
-	prevPassionNovaWave = 0
 	prevPassionNovaAlert = 0
 	prevPrimalAttraction = 0
 
@@ -84,18 +132,24 @@ function mod:OnEncounterStart()
 	pullTime = now
 	nextOutWithABangTime = now + 15.65
 
-	self:CDBar(1293180, {15.4, nil, 7}, CL.count:format(self:GetRename(1293180), passionNovaCount)) -- Passion Nova
-
 	self:Bar(1292397, 15.65, CL.count:format(self:GetRename(1292397), outWithABangCount)) -- Out With a Bang
 	self:ScheduleCallbackAt(1292397, nextOutWithABangTime, function() self:OutWithABangTimer() end)
 
 	self:CDBar(1292375, 25.0, CL.count:format(self:GetRename(1292375), primalAttractionCount)) -- Primal Attraction
+
+	scanRaidTargets(now)
+	self:PollRaidTargets()
 
 	self:RegisterEvent("UNIT_SPELLCAST_START")
 	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 	self:RegisterEvent("UNIT_SPELLCAST_STOP")
 	self:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
 	self:RegisterEvent("CHAT_MSG_MONSTER_YELL")
+	self:RegisterEvent("UNIT_TARGET")
+	self:RegisterEvent("PLAYER_TARGET_CHANGED")
+	self:RegisterEvent("PLAYER_FOCUS_CHANGED")
+	self:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+	self:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
 end
 
 --------------------------------------------------------------------------------
@@ -135,40 +189,173 @@ local function clearCastEntry(castBarID, isSucceeded)
 	end
 end
 
-function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
-	if not castBarID or castCollector[castBarID] or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
-	if not self:UnitWithinRange(unit, 30) then return end
+local function pollBossUnits(now, offset)
+	local shouldAlert = false
+	local bestNextTime = nil
+	local bestMaxDuration = nil
+	local bestMaxQueueDuration = nil
+
+	for scanUnit, state in next, availableBossUnits do
+		if mod:UnitLevel(scanUnit) ~= -1 or UnitIsDead(scanUnit) then
+			availableBossUnits[scanUnit] = nil
+		else
+			local canAttack = UnitCanAttack("player", scanUnit)
+			local currentCastBarID = mod:UnitCastBarID(scanUnit)
+			if currentCastBarID then
+				if not state.castStart then
+					local castStart = now - offset
+					state.castBarID = currentCastBarID
+					state.castStart = castStart
+					state.nextPassionNovaTime = castStart + 17.0
+					state.maxDuration = 17.0
+					state.maxQueueDuration = 8
+					if canAttack and mod:UnitWithinRange(scanUnit, 30) then
+						shouldAlert = true
+					end
+				elseif currentCastBarID ~= state.castBarID then
+					state.castBarID = currentCastBarID
+				end
+			else
+				state.castStart = nil
+				state.castBarID = nil
+			end
+
+			if canAttack and state.nextPassionNovaTime and now <= state.nextPassionNovaTime + state.maxQueueDuration and mod:UnitWithinRange(scanUnit, 30) then
+				if not bestNextTime or state.nextPassionNovaTime < bestNextTime then
+					bestNextTime = state.nextPassionNovaTime
+					bestMaxDuration = state.maxDuration
+					bestMaxQueueDuration = state.maxQueueDuration
+				end
+			end
+		end
+	end
+
+	if shouldAlert then
+		mod:PassionNova(offset)
+	end
+
+	if not bestNextTime then
+		if displayedPassionNovaTime then
+			mod:StopBar(mod:GetRename(1293180))
+			displayedPassionNovaTime = nil
+		end
+	elseif not displayedPassionNovaTime or math.abs(bestNextTime - displayedPassionNovaTime) > 0.5 then
+		local remaining = bestNextTime - now
+		if remaining > 0 then
+			mod:CDBar(1293180, {remaining, bestMaxDuration, bestMaxQueueDuration}, mod:GetRename(1293180))
+			displayedPassionNovaTime = bestNextTime
+		else
+			local remainingQueue = (bestNextTime + bestMaxQueueDuration) - now
+			if remainingQueue > 0.2 then
+				mod:CDBar(1293180, {0.01, bestMaxDuration, remainingQueue}, mod:GetRename(1293180))
+				displayedPassionNovaTime = bestNextTime
+			elseif displayedPassionNovaTime then
+				mod:StopBar(mod:GetRename(1293180))
+				displayedPassionNovaTime = nil
+			end
+		end
+	end
+end
+
+function mod:PollRaidTargets()
+	local now = GetTime()
+	pollBossUnits(now, 0.1)
+	if next(availableBossUnits) then
+		self:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
+	end
+end
+
+function mod:UNIT_TARGET(_, unit)
+	local targetUnit = self:GetGroupUnitTarget(unit)
+	if not targetUnit then return end
 
 	local now = GetTime()
+	trackBossUnit(targetUnit, now)
+end
+
+function mod:PLAYER_TARGET_CHANGED()
+	local now = GetTime()
+	trackBossUnit("target", now)
+end
+
+function mod:PLAYER_FOCUS_CHANGED()
+	local now = GetTime()
+	trackBossUnit("focus", now)
+end
+
+function mod:NAME_PLATE_UNIT_ADDED(_, unit)
+	if self:UnitLevel(unit) == -1 and not UnitIsDead(unit) then
+		local now = GetTime()
+		trackBossUnit(unit, now)
+	end
+end
+
+function mod:NAME_PLATE_UNIT_REMOVED(_, unit)
+	availableBossUnits[unit] = nil
+end
+
+function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
+	if not castBarID or self:UnitLevel(unit) ~= -1 then return end
+
+	local now = GetTime()
+	local state = availableBossUnits[unit]
 	if not castGUID then
-		if activeCast.start and now - activeCast.start < 2.5 then
+		if state and state.castStart and now - state.castStart < 2.5 then
+			state.castBarID = castBarID
+		end
+		if activeCast.start and now - activeCast.start < 2.5 and UnitCanAttack("player", unit) and self:UnitWithinRange(unit, 30) then
 			castCollector[castBarID] = activeCast.start
 			activeCast.units[castBarID] = unit
 		end
 		return
 	end
 
-	if activeCast.start and now - activeCast.start < 0.8 then
-		castCollector[castBarID] = activeCast.start
-		activeCast.units[castBarID] = unit
-		return
+	if not state then
+		state = {}
+		availableBossUnits[unit] = state
+		if not self:HasCallback(RAID_TARGET_POLL_CALLBACK_ID) then
+			self:ScheduleCallback(RAID_TARGET_POLL_CALLBACK_ID, 0.2, pollRaidTargetsCallback)
+		end
+	elseif state.castStart and now - state.castStart > 3.0 then
+		state.castStart = nil
+		state.castBarID = nil
 	end
 
-	activeCast = { start = now, units = { [castBarID] = unit } }
-	castCollector = { [castBarID] = now }
-	self:PassionNova()
+	pollBossUnits(now, 0)
+
+	if isPassionNovaCastBarActive and now - prevPassionNovaAlert < 0.8 and UnitCanAttack("player", unit) and self:UnitWithinRange(unit, 30) then
+		castCollector[castBarID] = activeCast.start
+		activeCast.units[castBarID] = unit
+	end
 end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
-	if not castBarID or not castCollector[castBarID] or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
-	clearCastEntry(castBarID, true)
+	if not castBarID or self:UnitLevel(unit) ~= -1 then return end
+	local state = availableBossUnits[unit]
+	if state and state.castBarID == castBarID then
+		state.castStart = nil
+		state.castBarID = nil
+	end
+	if castCollector[castBarID] then
+		clearCastEntry(castBarID, true)
+	end
 end
 
-function mod:UNIT_SPELLCAST_STOP(_, _, _, _, castBarID)
+function mod:UNIT_SPELLCAST_STOP(_, unit, _, _, castBarID)
+	local state = availableBossUnits[unit]
+	if state and state.castBarID == castBarID then
+		state.castStart = nil
+		state.castBarID = nil
+	end
 	clearCastEntry(castBarID)
 end
 
-function mod:UNIT_SPELLCAST_INTERRUPTED(_, _, _, _, _, castBarID)
+function mod:UNIT_SPELLCAST_INTERRUPTED(_, unit, _, _, _, castBarID)
+	local state = availableBossUnits[unit]
+	if state and state.castBarID == castBarID then
+		state.castStart = nil
+		state.castBarID = nil
+	end
 	clearCastEntry(castBarID)
 end
 
@@ -181,24 +368,26 @@ function mod:CHAT_MSG_MONSTER_YELL()
 	self:PrimalAttraction(0.1)
 end
 
-function mod:PassionNova()
+function mod:PassionNova(offset)
+	offset = offset or 0
 	local now = GetTime()
-	if prevPassionNovaWave == 0 or now - prevPassionNovaWave >= 10 then
-		prevPassionNovaWave = now
-		self:StopBar(CL.count:format(self:GetRename(1293180), passionNovaCount))
-		passionNovaCount = passionNovaCount + 1
-		self:CDBar(1293180, {17.0, nil, 8}, CL.count:format(self:GetRename(1293180), passionNovaCount))
+	if prevPassionNovaAlert > 0 and now - prevPassionNovaAlert < 0.8 then return end
+	prevPassionNovaAlert = now
+
+	if isPassionNovaCastBarActive then
+		self:StopCastBar(1293180, 2)
 	end
-	if prevPassionNovaAlert == 0 or now - prevPassionNovaAlert >= 0.8 then
-		prevPassionNovaAlert = now
-		if isPassionNovaCastBarActive then
-			self:StopCastBar(1293180, 2)
-		end
-		self:Message(1293180, "orange", CL.count:format(self:GetRename(1293180), passionNovaCount - 1))
-		self:CastBar(1293180, 2, 2)
+	activeCast = { start = now - offset, units = {} }
+	castCollector = {}
+	self:Message(1293180, "orange", self:GetRename(1293180))
+	local remaining = 2 - offset
+	if remaining > 0.3 then
+		self:CastBar(1293180, remaining, 2)
 		isPassionNovaCastBarActive = true
-		self:PlaySound(1293180, "alert")
+	else
+		isPassionNovaCastBarActive = false
 	end
+	self:PlaySound(1293180, "alert")
 end
 
 function mod:OutWithABangTimer() -- Bombs

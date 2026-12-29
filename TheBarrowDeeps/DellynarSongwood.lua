@@ -40,7 +40,7 @@ local hasPendingRunicTempest = false
 local lastArcaneCascadeStopTime = 0
 local lastArcaneCascadeStartTime = 0
 local lastPendingInexorableAdvanceYellTime = 0
-local lastExtraRunicTempestTime = 0
+local groupAuraTimes = {}
 local inexorableAdvanceBarMaxTime = 42.2
 local runicTempestBarMaxTime = 25.1
 local isOpenPortalTriggered = false
@@ -127,7 +127,7 @@ function mod:OnEncounterStart()
 	lastArcaneCascadeStopTime = 0
 	lastArcaneCascadeStartTime = 0
 	lastPendingInexorableAdvanceYellTime = 0
-	lastExtraRunicTempestTime = 0
+	groupAuraTimes = {}
 	inexorableAdvanceBarMaxTime = 42.2
 	runicTempestBarMaxTime = 25.1
 	isOpenPortalTriggered = false
@@ -146,6 +146,7 @@ function mod:OnEncounterStart()
 	self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
 	self:RegisterEvent("CHAT_MSG_MONSTER_YELL")
 	self:RegisterEvent("UNIT_TARGET")
+	self:RegisterUnitEvent("UNIT_AURA", nil, "raid1", "raid2", "raid3", "raid4", "raid5", "raid6", "raid7", "raid8", "raid9", "raid10")
 end
 
 --------------------------------------------------------------------------------
@@ -270,7 +271,6 @@ function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit)
 	lastArcaneCascadeStartTime = now
 	if arcaneOrbInCycle == 2 and prevArcaneOrb > 0 and now - prevArcaneOrb >= 6.0 and now - prevArcaneOrb <= 9.5 and lastArcaneCascadeStopTime > 0 and now - lastArcaneCascadeStopTime >= 0.5 and now - lastArcaneCascadeStopTime <= 1.8 then
 		runicTempestCount = runicTempestCount + 1
-		lastExtraRunicTempestTime = now
 		self:CDBar(1296945, {3.8, inexorableAdvanceBarMaxTime}, CL.count:format(self:GetRename(1296945), inexorableAdvanceCount), L["1296945_icon"])
 	end
 end
@@ -286,15 +286,40 @@ function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, unit)
 	end
 end
 
+function mod:UNIT_AURA(_, unit)
+	local now = GetTime()
+	local prevTime = groupAuraTimes[unit]
+	if prevTime and lastArcaneCascadeStopTime > 0 and math.abs(prevTime - lastArcaneCascadeStopTime) <= 0.15 and now - lastArcaneCascadeStopTime <= 0.6 then
+		return
+	end
+	groupAuraTimes[unit] = now
+end
+
 function mod:CHAT_MSG_MONSTER_YELL()
 	local now = GetTime()
 	if (activeCast.start and now - activeCast.start < 4.0) or (polledBoss.castStart and now - polledBoss.castStart < 4.0) or (prevArcaneOrb > 0 and now - prevArcaneOrb < 4.0) then return end
 	if prevInexorableAdvance == 0 then
-		if now - encounterStartTime < 38 then return end
-	elseif now - prevInexorableAdvance < 45 then
+		if now - encounterStartTime < 41.5 then return end
+	elseif now - prevInexorableAdvance < 55.0 then
 		return
 	end
 	if lastArcaneCascadeStopTime > 0 and now - lastArcaneCascadeStopTime <= 0.6 then
+		if now - lastArcaneCascadeStopTime > 0.25 then
+			local aliveCount = 0
+			local matchedCount = 0
+			for groupUnit in self:IterateGroup() do
+				if not self:UnitIsDeadOrGhost(groupUnit) then
+					aliveCount = aliveCount + 1
+					local updatedAt = groupAuraTimes[groupUnit]
+					if updatedAt and math.abs(updatedAt - lastArcaneCascadeStopTime) <= 0.15 then
+						matchedCount = matchedCount + 1
+					end
+				end
+			end
+			if aliveCount >= 2 and matchedCount * 5 >= aliveCount * 4 then
+				return
+			end
+		end
 		self:InexorableAdvance(now - lastArcaneCascadeStopTime)
 	else
 		lastPendingInexorableAdvanceYellTime = now
@@ -437,10 +462,6 @@ function mod:InexorableAdvance(offset) -- Teleport
 
 	local hadSecondArcaneOrb = arcaneOrbInCycle >= 2
 	arcaneOrbInCycle = 0
-	if lastExtraRunicTempestTime > 0 and now - lastExtraRunicTempestTime < 1.0 then
-		runicTempestCount = runicTempestCount - 1
-		lastExtraRunicTempestTime = 0
-	end
 	if hasPendingRunicTempest then
 		runicTempestCount = runicTempestCount + 1
 		hasPendingRunicTempest = false

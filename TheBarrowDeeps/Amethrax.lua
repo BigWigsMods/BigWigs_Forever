@@ -184,11 +184,11 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	activeCastBarSpellID = nil
 
 	if self:GetStage() == 1 then
-		if prevGeodePulse > 0 and now - prevGeodePulse < 11.5 and now - stageStartTime >= 25.0 then
+		if (prevGeodePulse > 0 and now - prevGeodePulse < 11.5 and now - stageStartTime >= 25.0) or (prevAmethystExpulsion == 0 and now - pullTime >= 30.10) or (prevAmethystExpulsion > 0 and now - stageStartTime >= 26.0) then
 			castSpellIDs[castBarID] = 1304518
 			activeCast.spellID = 1304518
 			self:AmethystAttunement(0)
-		elseif (prevAmethystExpulsion == 0 and now - pullTime < 29.0) or (prevAmethystExpulsion > 0 and now - stageStartTime < 27.0) then
+		elseif (prevAmethystExpulsion == 0 and now - pullTime < 29.0) or (prevAmethystExpulsion > 0 and now - stageStartTime < 26.0) then
 			castSpellIDs[castBarID] = 1305867
 			activeCast.spellID = 1305867
 			self:GeodePulse(0)
@@ -198,11 +198,11 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 			self:ScheduleCallback(TRANSITION_CALLBACK_ID, 2.4, function() self:CheckStageTransition() end)
 		end
 	else
-		if prevCrystalBreaker > 0 and now - prevCrystalBreaker < 8.8 and now - stageStartTime >= 25.0 then
+		if (prevCrystalBreaker > 0 and now - prevCrystalBreaker < 8.8 and now - stageStartTime >= 25.0) or now - stageStartTime >= 29.80 then
 			castSpellIDs[castBarID] = 1305127
 			activeCast.spellID = 1305127
 			self:AmethystExpulsion(0)
-		elseif now - stageStartTime < 27.0 or (prevAmethystExpulsion == 0 and now - pullTime < 59.8) or (prevAmethystExpulsion > 0 and now - prevAmethystExpulsion < 59.8) then
+		elseif now - stageStartTime < 27.0 or (prevAmethystExpulsion == 0 and now - pullTime < 59.8) or (prevAmethystExpulsion > 0 and now - prevAmethystExpulsion < 60.1) then
 			castSpellIDs[castBarID] = 1322304
 			activeCast.spellID = 1322304
 			self:CrystalBreaker(0)
@@ -367,7 +367,7 @@ function mod:AmethystAttunement(offset) -- Stage 2
 	end
 
 	self:CDBar(1322304, {8.8 - offset, nil, 10}, CL.count:format(self:GetRename(1322304), crystalBreakerCount))
-	local amethystExpulsionCooldown = prevAmethystExpulsion > 0 and math.max(26.7 - offset, (prevAmethystExpulsion + 60.2) - now) or math.max(26.7 - offset, (pullTime + 60.2) - now)
+	local amethystExpulsionCooldown = prevAmethystExpulsion > 0 and math.max(27.8 - offset, (prevAmethystExpulsion + 60.5) - now) or math.max(27.8 - offset, (pullTime + 60.2) - now)
 	self:CDBar(1305127, amethystExpulsionCooldown, self:GetRename(1305127))
 	self:PlaySound(1304518, "long")
 end
@@ -411,7 +411,7 @@ function mod:AmethystExpulsion(offset) -- Stage 1
 	end
 
 	self:CDBar(1305867, {8.6 - offset, nil, 10}, CL.count:format(self:GetRename(1305867), geodePulseCount))
-	local amethystAttunementCooldown = prevAmethystAttunement > 0 and math.max(29.0 - offset, (prevAmethystAttunement + 60.2) - now) or (30.3 - offset)
+	local amethystAttunementCooldown = prevAmethystAttunement > 0 and math.max(29.9 - offset, (prevAmethystAttunement + 60.5) - now) or (30.3 - offset)
 	self:CDBar(1304518, amethystAttunementCooldown, self:GetRename(1304518))
 	self:PlaySound(1305127, "long")
 end

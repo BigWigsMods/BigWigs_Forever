@@ -54,8 +54,8 @@ local pullTime = 0
 local deadGroupUnits = {}
 local lastPlayerDeathTime = 0
 local lastMarksOfTheLegionYellTime = 0
-local isLastMarksOfTheLegionConfirmedByYell = false
 local hasTriggeredMightOfTheLegion = false
+local lastBossAttackSpeedChangeTime = 0
 
 --------------------------------------------------------------------------------
 -- Localization
@@ -179,8 +179,8 @@ function mod:OnEncounterStart()
 	end
 	lastPlayerDeathTime = 0
 	lastMarksOfTheLegionYellTime = 0
-	isLastMarksOfTheLegionConfirmedByYell = false
 	hasTriggeredMightOfTheLegion = false
+	lastBossAttackSpeedChangeTime = 0
 	nextInfernalSlashTime = now + 10.0
 	nextMarksOfTheLegionTime = now + 15.6
 	nextRainOfChaosTime = now + 30.0
@@ -188,8 +188,8 @@ function mod:OnEncounterStart()
 	self:Berserk(510, true)
 	self:CDBar(1295903, 10.0, CL.count:format(self:GetRename(1295903), infernalSlashCount)) -- Infernal Slash
 
-	self:Bar(1296016, 15.6, CL.count:format(self:GetRename(1296016), marksOfTheLegionCount)) -- Marks of the Legion
-	self:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime, function() self:MarksOfTheLegionTimer() end)
+	self:CDBar(1296016, {15.6, nil, 2}, CL.count:format(self:GetRename(1296016), marksOfTheLegionCount)) -- Marks of the Legion
+	self:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime + 2.0, function() self:MarksOfTheLegionTimer() end)
 
 	self:CDBar(1295719, 30.0, CL.count:format(self:GetRename(1295719), rainOfChaosCount)) -- Rain of Chaos
 
@@ -279,23 +279,13 @@ local function extendRainOfChaosBar(minRemaining, now)
 end
 
 local function extendMarksOfTheLegionBar(castStart, lockEnd, now)
-	if nextMarksOfTheLegionTime > 0 then
-		if nextMarksOfTheLegionTime >= castStart - 0.6 and nextMarksOfTheLegionTime < lockEnd then
-			nextMarksOfTheLegionTime = lockEnd
-			local remaining = nextMarksOfTheLegionTime - now
-			if remaining > 0 then
-				local maxTime = marksOfTheLegionCount == 1 and 15.6 or 40.12
-				mod:Bar(1296016, {remaining, maxTime}, CL.count:format(mod:GetRename(1296016), marksOfTheLegionCount))
-				mod:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime, function() mod:MarksOfTheLegionTimer() end)
-			end
-		elseif not isLastMarksOfTheLegionConfirmedByYell and prevMarksOfTheLegionTime > 0 and prevMarksOfTheLegionTime >= castStart - 0.4 and prevMarksOfTheLegionTime < lockEnd then
-			prevMarksOfTheLegionTime = lockEnd
-			nextMarksOfTheLegionTime = prevMarksOfTheLegionTime + 40.12
-			local remaining = nextMarksOfTheLegionTime - now
-			if remaining > 0 then
-				mod:Bar(1296016, {remaining, 40.12}, CL.count:format(mod:GetRename(1296016), marksOfTheLegionCount))
-				mod:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime, function() mod:MarksOfTheLegionTimer() end)
-			end
+	if nextMarksOfTheLegionTime > 0 and nextMarksOfTheLegionTime >= castStart - 1.5 and nextMarksOfTheLegionTime < lockEnd then
+		nextMarksOfTheLegionTime = lockEnd
+		local remaining = nextMarksOfTheLegionTime - now
+		if remaining > 0 then
+			local maxTime = marksOfTheLegionCount == 1 and 15.6 or 40.12
+			mod:CDBar(1296016, {remaining, maxTime, 2}, CL.count:format(mod:GetRename(1296016), marksOfTheLegionCount))
+			mod:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime + 2.0, function() mod:MarksOfTheLegionTimer() end)
 		end
 	end
 end
@@ -357,11 +347,19 @@ function mod:CHAT_MSG_MONSTER_YELL()
 	end
 	if isBossCastYell then return end
 
-	if lastMarksOfTheLegionYellTime == 0 or now - lastMarksOfTheLegionYellTime >= 38.0 then
+	if netherTearCount > 3 and not hasTriggeredMightOfTheLegion and prevCaveIn == 0 and lastBossAttackSpeedChangeTime > 0 and now - lastBossAttackSpeedChangeTime < 0.4 then
+		self:MightOfTheLegion()
+	elseif lastMarksOfTheLegionYellTime == 0 or now - lastMarksOfTheLegionYellTime >= 39.6 then
 		lastMarksOfTheLegionYellTime = now
 		self:MarksOfTheLegionYell(now)
 	elseif netherTearCount > 3 and not hasTriggeredMightOfTheLegion and prevCaveIn == 0 then
 		self:MightOfTheLegion()
+	end
+end
+
+function mod:UNIT_ATTACK_SPEED(_, unit)
+	if self:UnitLevel(unit) == -1 and UnitCanAttack("player", unit) then
+		lastBossAttackSpeedChangeTime = GetTime()
 	end
 end
 
@@ -735,6 +733,7 @@ function mod:NetherTear(offset)
 	netherTearCount = netherTearCount + 1
 	if netherTearCount == 4 and not hasTriggeredMightOfTheLegion then
 		self:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+		self:RegisterEvent("UNIT_ATTACK_SPEED")
 	end
 	self:PlaySound(1295984, "long")
 
@@ -747,6 +746,7 @@ function mod:MightOfTheLegion()
 	if hasTriggeredMightOfTheLegion then return end
 	hasTriggeredMightOfTheLegion = true
 	self:UnregisterEvent("NAME_PLATE_UNIT_ADDED")
+	self:UnregisterEvent("UNIT_ATTACK_SPEED")
 
 	self:Message(1295981, "cyan", self:GetRename(1295981))
 	self:PlaySound(1295981, "long")
@@ -759,6 +759,7 @@ function mod:CaveIn(offset)
 	if prevCaveIn > 0 and castStart - prevCaveIn < 15 then return end
 	prevCaveIn = castStart
 	self:UnregisterEvent("NAME_PLATE_UNIT_ADDED")
+	self:UnregisterEvent("UNIT_ATTACK_SPEED")
 
 	self:Message(1295983, "red", self:GetRename(1295983, 1))
 	if offset < 3.5 then
@@ -773,27 +774,26 @@ function mod:CaveIn(offset)
 end
 
 function mod:MarksOfTheLegionTimer() -- Marks
+	self:StopBar(CL.count:format(self:GetRename(1296016), marksOfTheLegionCount))
 	prevMarksOfTheLegionTime = nextMarksOfTheLegionTime
-	isLastMarksOfTheLegionConfirmedByYell = false
 	marksOfTheLegionCount = marksOfTheLegionCount + 1
 	nextMarksOfTheLegionTime = prevMarksOfTheLegionTime + 40.12
 	local remaining = nextMarksOfTheLegionTime - GetTime()
 	if remaining > 0 then
-		self:Bar(1296016, remaining, CL.count:format(self:GetRename(1296016), marksOfTheLegionCount))
-		self:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime, function() self:MarksOfTheLegionTimer() end)
+		self:CDBar(1296016, {remaining, 40.12, 2}, CL.count:format(self:GetRename(1296016), marksOfTheLegionCount))
+		self:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime + 2.0, function() self:MarksOfTheLegionTimer() end)
 	end
 end
 
 function mod:MarksOfTheLegionYell(now) -- Marks
 	local castTime = now - 0.12
-	isLastMarksOfTheLegionConfirmedByYell = true
 	if prevMarksOfTheLegionTime > 0 and castTime - prevMarksOfTheLegionTime < 15 then
 		prevMarksOfTheLegionTime = castTime
 		nextMarksOfTheLegionTime = castTime + 40.12
 		local remaining = nextMarksOfTheLegionTime - now
 		if remaining > 0 then
-			self:Bar(1296016, {remaining, 40.12}, CL.count:format(self:GetRename(1296016), marksOfTheLegionCount))
-			self:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime, function() self:MarksOfTheLegionTimer() end)
+			self:CDBar(1296016, {remaining, 40.12, 2}, CL.count:format(self:GetRename(1296016), marksOfTheLegionCount))
+			self:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime + 2.0, function() self:MarksOfTheLegionTimer() end)
 		end
 	else
 		self:StopBar(CL.count:format(self:GetRename(1296016), marksOfTheLegionCount))
@@ -802,8 +802,8 @@ function mod:MarksOfTheLegionYell(now) -- Marks
 		nextMarksOfTheLegionTime = castTime + 40.12
 		local remaining = nextMarksOfTheLegionTime - now
 		if remaining > 0 then
-			self:Bar(1296016, {remaining, 40.12}, CL.count:format(self:GetRename(1296016), marksOfTheLegionCount))
-			self:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime, function() self:MarksOfTheLegionTimer() end)
+			self:CDBar(1296016, {remaining, 40.12, 2}, CL.count:format(self:GetRename(1296016), marksOfTheLegionCount))
+			self:ScheduleCallbackAt(1296016, nextMarksOfTheLegionTime + 2.0, function() self:MarksOfTheLegionTimer() end)
 		end
 	end
 end

@@ -32,6 +32,7 @@ local prevRuinousBlight = 0
 local nextRuinousBlight = 0
 local prevFixate = 0
 local prevFixateChannelStart = 0
+local prevFixateChannelStop = 0
 local prevCoiledGallows = 0
 local isArraxDead = false
 local isKhalithDead = false
@@ -99,6 +100,7 @@ function mod:OnEncounterStart()
 	prevRuinousBlight = 0
 	prevFixate = 0
 	prevFixateChannelStart = 0
+	prevFixateChannelStop = 0
 	prevCoiledGallows = 0
 	isArraxDead = false
 	isKhalithDead = false
@@ -158,7 +160,11 @@ end
 
 local function resetUnitTracking(unit, checkChannel)
 	lastCastStartByUnit[unit] = nil
-	activeStartCastBarIDByUnit[unit] = nil
+	local pendingCastBarID = activeStartCastBarIDByUnit[unit]
+	if pendingCastBarID then
+		activeStartCastBarIDByUnit[unit] = nil
+		clearCastEntry(pendingCastBarID)
+	end
 	activeChannelByUnit[unit] = nil
 	prevFixateChannelStopByUnit[unit] = nil
 	khalithUnits[unit] = nil
@@ -203,18 +209,26 @@ function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit, _, _, castBarID)
 	activeKhalithCastBarSpellID = nil
 	khalithUnits[unit] = true
 	arraxUnits[unit] = nil
-	if not wasFixateHandled and ((prevFixate == 0 or now - prevFixate >= 20.0) or (castStart and now - castStart <= 2.0 and now - prevFixate >= 0.8)) then
-		local offset = castStart and (now - castStart) or (isKhalithEnraged and 0.17 or 1.0)
-		self:Fixate(offset, unit)
+	if not wasFixateHandled then
+		if castStart and now - castStart <= 2.0 then
+			if prevFixate == 0 or castStart - prevFixate >= 0.8 then
+				self:Fixate(now - castStart, unit)
+			end
+		elseif prevFixate == 0 or now - prevFixate >= 20.0 then
+			self:Fixate(isKhalithEnraged and 0.17 or 1.0, unit)
+		end
 	end
 	prevFixateChannelStart = now
 	activeChannelByUnit[unit] = now
+	prevFixateChannelStopByUnit[unit] = nil
 end
 
 function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, unit, _, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
+	local now = GetTime()
 	activeChannelByUnit[unit] = nil
-	prevFixateChannelStopByUnit[unit] = GetTime()
+	prevFixateChannelStopByUnit[unit] = now
+	prevFixateChannelStop = now
 end
 
 function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
@@ -234,7 +248,7 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 			end
 			activeStartCastBarIDByUnit[unit] = castBarID
 			if not castSpellIDs[castBarID] and not arraxUnits[unit] then
-				local delay = (khalithUnits[unit] or isArraxDead or (prevDreadfulPierce > 0 and now - prevDreadfulPierce < 11.5)) and 1.3 or 2.3
+				local delay = (khalithUnits[unit] or isArraxDead or (prevDreadfulPierce > 0 and now - prevDreadfulPierce >= 2.3 and now - prevDreadfulPierce < 11.5)) and 1.3 or 2.3
 				local remaining = delay - (now - prevStart)
 				if remaining <= 0 then
 					self:CheckCoiledGallows(castBarID, unit)
@@ -253,7 +267,8 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	local channelStart = activeChannelByUnit[unit]
 	if channelStart then
 		activeChannelByUnit[unit] = nil
-		if now - channelStart < 19.5 then
+		-- Khalith can catch a fixated player right before the 20s channel ends (up to ~19.9s) and cast Coiled Gallows without firing CHANNEL_STOP
+		if now - channelStart < 20.5 then
 			khalithUnits[unit] = true
 			arraxUnits[unit] = nil
 			castSpellIDs[castBarID] = 1308194
@@ -270,9 +285,15 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		return
 	end
 
+	if khalithUnits[unit] and prevCoiledGallows > 0 and now - prevCoiledGallows < 0.5 then
+		castSpellIDs[castBarID] = 1308194
+		return
+	end
+
 	local channelStop = prevFixateChannelStopByUnit[unit]
 	prevFixateChannelStopByUnit[unit] = nil
-	if (prevFixate == 0 and now - pullTime < 5.0) or (channelStop and now - channelStop < 0.5) or khalithUnits[unit] then
+	-- Only assume Fixate on a known Khalith unit if the previous Fixate channel already stopped or ended in Coiled Gallows, so a missed channel start cannot misclassify Coiled Gallows as Fixate
+	if now - pullTime < 1.5 or channelStop or (khalithUnits[unit] and (prevFixateChannelStop >= prevFixate or prevCoiledGallows >= prevFixate)) then
 		khalithUnits[unit] = true
 		arraxUnits[unit] = nil
 		castSpellIDs[castBarID] = 1308207
@@ -280,14 +301,14 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 		return
 	end
 
-	if isKhalithChanneling() then
+	if not khalithUnits[unit] and isKhalithChanneling() then
 		arraxUnits[unit] = true
 		castSpellIDs[castBarID] = 1292327
 		self:DreadfulPierce(0, unit)
 		return
 	end
 
-	local checkDelay = (isArraxDead or (prevDreadfulPierce > 0 and now - prevDreadfulPierce < 11.5)) and 1.3 or 2.3
+	local checkDelay = (khalithUnits[unit] or isArraxDead or (prevDreadfulPierce > 0 and now - prevDreadfulPierce >= 2.3 and now - prevDreadfulPierce < 11.5)) and 1.3 or 2.3
 	self:ScheduleCallback(castBarID, checkDelay, function() self:CheckCoiledGallows(castBarID, unit) end)
 end
 
@@ -326,6 +347,9 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 		isArraxCastBarActive = false
 	elseif castSpellID == 1308194 or castSpellID == 1308207 then
 		activeKhalithCastBarSpellID = nil
+		if castSpellID == 1308207 then
+			prevFixateChannelStop = now
+		end
 	end
 
 	local castDuration = now - castStart
@@ -447,20 +471,19 @@ function mod:DreadfulPierce(offset, unit) -- Tank Hit
 	self:PlaySound(1292327, "info")
 
 	if not isArraxDead and nextRuinousBlight > 0 then
-		if nextRuinousBlight >= dreadfulPierceStart - 0.55 and nextRuinousBlight <= dreadfulPierceEnd + 0.43 then
+		local isDelayedRuinousBlight = nextRuinousBlight >= dreadfulPierceStart - 0.55 and nextRuinousBlight <= dreadfulPierceEnd + 0.43
+		if not isDelayedRuinousBlight and prevRuinousBlight > 0 and prevRuinousBlight >= dreadfulPierceStart - 0.55 and prevRuinousBlight <= dreadfulPierceEnd + 0.43 then
+			self:StopBar(CL.count:format(self:GetRename(1292328), ruinousBlightCount))
+			ruinousBlightCount = ruinousBlightCount - 1
+			prevRuinousBlight = 0
+			isDelayedRuinousBlight = true
+		end
+		if isDelayedRuinousBlight then
 			nextRuinousBlight = dreadfulPierceEnd + 0.43
 			local ruinousBlightRemaining = nextRuinousBlight - now
 			if ruinousBlightRemaining > 0 then
 				local maxTime = ruinousBlightCount == 1 and 20.55 or 25.54
 				self:Bar(1292328, {ruinousBlightRemaining, maxTime}, CL.count:format(self:GetRename(1292328), ruinousBlightCount))
-				self:ScheduleCallbackAt(1292328, nextRuinousBlight, function() self:RuinousBlightTimer() end)
-			end
-		elseif prevRuinousBlight > 0 and prevRuinousBlight >= dreadfulPierceStart - 0.55 and prevRuinousBlight <= dreadfulPierceEnd + 0.43 then
-			prevRuinousBlight = dreadfulPierceEnd + 0.43
-			nextRuinousBlight = prevRuinousBlight + 25.54
-			local ruinousBlightRemaining = nextRuinousBlight - now
-			if ruinousBlightRemaining > 0 then
-				self:Bar(1292328, {ruinousBlightRemaining, 25.54}, CL.count:format(self:GetRename(1292328), ruinousBlightCount))
 				self:ScheduleCallbackAt(1292328, nextRuinousBlight, function() self:RuinousBlightTimer() end)
 			end
 		end
@@ -482,8 +505,9 @@ end
 function mod:Fixate(offset, unit) -- Fixate
 	offset = offset or 0
 	local now = GetTime()
-	if prevFixate > 0 and now - prevFixate < 0.5 then return end
-	prevFixate = now - offset
+	local castStart = now - offset
+	if prevFixate > 0 and castStart - prevFixate < 0.8 then return end
+	prevFixate = castStart
 
 	local fixateText = CL.count:format(self:GetRename(1308207), fixateCount)
 	self:StopBar(fixateText)

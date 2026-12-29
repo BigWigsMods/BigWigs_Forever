@@ -29,7 +29,6 @@ local furiousSmashCount = 1
 local prevRimeSlam = 0
 local prevSnowlderToss = 0
 local prevFrigidSquall = 0
-local prevFrigidSquallEnd = 0
 local prevFuriousSmash = 0
 
 --------------------------------------------------------------------------------
@@ -88,7 +87,6 @@ function mod:OnEncounterStart()
 	prevRimeSlam = 0
 	prevSnowlderToss = 0
 	prevFrigidSquall = 0
-	prevFrigidSquallEnd = 0
 	prevFuriousSmash = 0
 
 	pullTime = GetTime()
@@ -102,7 +100,6 @@ function mod:OnEncounterStart()
 	self:RegisterEvent("UNIT_SPELLCAST_STOP")
 	self:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
 	self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START")
-	self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
 end
 
 --------------------------------------------------------------------------------
@@ -138,7 +135,7 @@ local function clearCastEntry(castBarID)
 		if getActiveCastUnit() then return end
 		mod:CancelCallback(1302770)
 		unregisterTargetUnitEvents()
-		activeCast = { start = nil, units = {}, spellID = nil }
+		activeCast = { units = {} }
 		if activeCastBarSpellID then
 			mod:StopCastBar(activeCastBarSpellID, 2)
 			activeCastBarSpellID = nil
@@ -151,14 +148,6 @@ function mod:UNIT_SPELLCAST_CHANNEL_START(_, unit, _, _, castBarID)
 	local now = GetTime()
 	if prevFrigidSquall > 0 and now - prevFrigidSquall < 40 then return end
 	self:FrigidSquall()
-end
-
-function mod:UNIT_SPELLCAST_CHANNEL_STOP(_, unit, _, _, _, castBarID)
-	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
-	local now = GetTime()
-	if prevFrigidSquall > 0 and now - prevFrigidSquall >= 8.5 and (prevFrigidSquallEnd == 0 or now - prevFrigidSquallEnd > 40) then
-		prevFrigidSquallEnd = now
-	end
 end
 
 function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
@@ -193,11 +182,10 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	unregisterTargetUnitEvents()
 	castCollector = { [castBarID] = now }
 	castSpellIDs = {}
-	activeCast = { start = now, units = { [castBarID] = unit }, spellID = nil }
+	activeCast = { start = now, units = { [castBarID] = unit } }
 	activeCastBarSpellID = nil
 
-	local isNearFrigidSquallEnd = (prevFrigidSquallEnd > 0 and now - prevFrigidSquallEnd < 0.8) or (prevFrigidSquall > 0 and now - prevFrigidSquall >= 9.0 and now - prevFrigidSquall <= 10.8)
-	if isNearFrigidSquallEnd and (prevFuriousSmash == 0 or now - prevFuriousSmash > 40) then
+	if not UnitSpellTargetName(unit) then
 		castSpellIDs[castBarID] = 1304936
 		activeCast.spellID = 1304936
 		self:FuriousSmash(0)
@@ -249,7 +237,7 @@ function mod:CheckSnowlderToss()
 	if not activeCast.start or activeCast.spellID then return end
 	local unit = getActiveCastUnit()
 	if not unit then
-		activeCast = { start = nil, units = {}, spellID = nil }
+		activeCast = { units = {} }
 		return
 	end
 	activeCast.spellID = 1302770
@@ -270,7 +258,7 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 		unregisterTargetUnitEvents()
 		castCollector = {}
 		castSpellIDs = {}
-		activeCast = { start = nil, units = {}, spellID = nil }
+		activeCast = { units = {} }
 		activeCastBarSpellID = nil
 	else
 		clearCastEntry(castBarID)

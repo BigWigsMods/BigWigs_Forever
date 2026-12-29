@@ -154,21 +154,13 @@ function mod:UNIT_SPELLCAST_START(_, unit, castGUID, _, castBarID)
 	castCollector[castBarID] = now
 
 	if prevChainLightning == 0 or now - prevChainLightning > 8 then
-		self:ChainLightning(0, unit)
+		self:ChainLightning(unit)
 	end
 end
 
 function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	if not castBarID or self:UnitLevel(unit) ~= -1 or not UnitCanAttack("player", unit) then return end
-	local castStart = castCollector[castBarID]
 	clearCastEntry(castBarID, true)
-
-	if castStart then
-		local now = GetTime()
-		if prevChainLightning == 0 or now - prevChainLightning > 8 then
-			self:ChainLightning(now - castStart, unit)
-		end
-	end
 end
 
 function mod:UNIT_SPELLCAST_STOP(_, _, _, _, castBarID)
@@ -188,23 +180,22 @@ function mod:CHAT_MSG_MONSTER_YELL()
 	end
 end
 
-function mod:ChainLightning(offset, unit)
-	offset = offset or 0
+function mod:ChainLightning(unit)
 	local now = GetTime()
 	if prevChainLightning > 0 and now - prevChainLightning < 8 then return end
 	savedChainLightningTime = prevChainLightning
-	prevChainLightning = now - offset
+	prevChainLightning = now
 
 	local chainLightningText = CL.count:format(self:GetRename(1302131), chainLightningCount)
 	self:StopBar(chainLightningText)
 	self:SecretTargetMessage(1302131, "orange", unit, chainLightningText)
-	local remaining = 3 - offset
-	if remaining > 0.3 then
-		self:CastBar(1302131, remaining, 2)
-		isChainLightningCastBarActive = true
+	self:CastBar(1302131, 3, 2)
+	isChainLightningCastBarActive = true
+	if chainLightningCount == 1 and prevSummonTotem == 0 then
+		self:CDBar(1298801, {8.1, 13.0}, CL.count:format(self:GetRename(1298801), summonTotemCount), L["1298801_icon"])
 	end
 	chainLightningCount = chainLightningCount + 1
-	self:CDBar(1302131, 12.1 - offset, CL.count:format(self:GetRename(1302131), chainLightningCount))
+	self:CDBar(1302131, 12.1, CL.count:format(self:GetRename(1302131), chainLightningCount))
 	self:PlaySound(1302131, "alert")
 end
 

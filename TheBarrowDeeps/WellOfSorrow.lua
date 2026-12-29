@@ -26,6 +26,8 @@ local summonTearsCount = 1
 local prevPowerOverwhelming = 0
 local prevMercilessFlood = 0
 local prevSummonTears = 0
+local nextPowerOverwhelmingTime = 0
+local nextMercilessFloodTime = 0
 
 --------------------------------------------------------------------------------
 -- Localization
@@ -34,6 +36,7 @@ local prevSummonTears = 0
 local L = mod:SetDefaultLocale({
 	bossName = "Well of Sorrow",
 	["1293400_desc"] = 1293401, -- 1293400 has a broken description (<1293401>)
+	["1311134_desc"] = 1293381, -- 1311134 has a broken description (0%, 0 Nature damage, 5.2 sec)
 })
 mod.displayName = L.bossName
 
@@ -79,7 +82,10 @@ function mod:OnEncounterStart()
 	prevMercilessFlood = 0
 	prevSummonTears = 0
 
-	pullTime = GetTime()
+	local now = GetTime()
+	pullTime = now
+	nextPowerOverwhelmingTime = now + 10.0
+	nextMercilessFloodTime = now + 20.3
 
 	self:Berserk(300, true)
 	self:CDBar(1311134, 10.0, CL.count:format(self:GetRename(1311134), powerOverwhelmingCount)) -- Power Overwhelming
@@ -179,10 +185,12 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 	local isActiveCast = castStart and (activeCast.units[castBarID] or castCollector[castBarID] == castStart)
 	clearCastEntry(castBarID, true)
 	if isActiveCast and savedPrevPowerOverwhelming then
-		local castDuration = GetTime() - castStart
+		local now = GetTime()
+		local castDuration = now - castStart
 		if castDuration < 2.5 then
 			-- Roll back if a delayed Merciless Flood (>= 29.95s after Power Overwhelming) finished in 2.0s
 			prevPowerOverwhelming = savedPrevPowerOverwhelming
+			nextPowerOverwhelmingTime = prevPowerOverwhelming + 30.0
 			self:StopBar(CL.count:format(self:GetRename(1311134), powerOverwhelmingCount))
 			powerOverwhelmingCount = powerOverwhelmingCount - 1
 			if castBarSpellID then
@@ -191,7 +199,9 @@ function mod:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, _, castBarID)
 			prevMercilessFlood = castStart
 			self:StopBar(CL.count:format(self:GetRename(1293569), mercilessFloodCount))
 			mercilessFloodCount = mercilessFloodCount + 1
-			self:CDBar(1293569, 22.6 - castDuration, CL.count:format(self:GetRename(1293569), mercilessFloodCount))
+			local mercilessFloodRemaining = 22.6 - castDuration
+			nextMercilessFloodTime = now + mercilessFloodRemaining
+			self:CDBar(1293569, {mercilessFloodRemaining, 22.6}, CL.count:format(self:GetRename(1293569), mercilessFloodCount))
 		end
 	end
 end
@@ -229,7 +239,15 @@ function mod:PowerOverwhelming(offset)
 		activeCastBarSpellID = 1311134
 	end
 	powerOverwhelmingCount = powerOverwhelmingCount + 1
-	self:CDBar(1311134, 30.0 - offset, CL.count:format(self:GetRename(1311134), powerOverwhelmingCount))
+	local powerOverwhelmingRemaining = 30.0 - offset
+	nextPowerOverwhelmingTime = now + powerOverwhelmingRemaining
+	self:CDBar(1311134, powerOverwhelmingRemaining, CL.count:format(self:GetRename(1311134), powerOverwhelmingCount))
+	local minMercilessFloodRemaining = 3.0 - offset
+	if minMercilessFloodRemaining > 0 and nextMercilessFloodTime - now < minMercilessFloodRemaining then
+		nextMercilessFloodTime = now + minMercilessFloodRemaining
+		local maxTime = mercilessFloodCount == 1 and 20.3 or 22.6
+		self:CDBar(1293569, {minMercilessFloodRemaining, maxTime}, CL.count:format(self:GetRename(1293569), mercilessFloodCount))
+	end
 	self:PlaySound(1311134, "warning")
 end
 
@@ -244,7 +262,13 @@ function mod:MercilessFlood() -- Raid Damage
 	self:CastBar(1293569, 2, 2)
 	activeCastBarSpellID = 1293569
 	mercilessFloodCount = mercilessFloodCount + 1
+	nextMercilessFloodTime = now + 22.6
 	self:CDBar(1293569, 22.6, CL.count:format(self:GetRename(1293569), mercilessFloodCount))
+	if nextPowerOverwhelmingTime - now < 2.0 then
+		nextPowerOverwhelmingTime = now + 2.0
+		local maxTime = powerOverwhelmingCount == 1 and 10.0 or 30.0
+		self:CDBar(1311134, {2.0, maxTime}, CL.count:format(self:GetRename(1311134), powerOverwhelmingCount))
+	end
 	self:PlaySound(1293569, "alert")
 end
 
@@ -255,6 +279,6 @@ function mod:SummonTears() -- Adds
 	self:StopBar(summonTearsText)
 	self:Message(1293400, "yellow", summonTearsText)
 	summonTearsCount = summonTearsCount + 1
-	self:CDBar(1293400, 40.0, CL.count:format(self:GetRename(1293400), summonTearsCount))
+	self:CDBar(1293400, 39.3, CL.count:format(self:GetRename(1293400), summonTearsCount))
 	self:PlaySound(1293400, "long")
 end

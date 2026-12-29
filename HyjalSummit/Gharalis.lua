@@ -250,7 +250,6 @@ function mod:EnterStage2()
 	self:SetStage(2)
 	self:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 	self:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
-	--self:RegisterEvent("PLAYER_CONTROL_LOST")
 	self:Message("stages", "cyan", self:GetRename("stages", 2), false)
 	self:PlaySound("stages", "long")
 	self:CDBar("stages", {32.6, nil, 10}, self:GetRename("stages", 1), 1287664)
@@ -263,7 +262,6 @@ function mod:EnterStage1(castStart)
 	isPiercingWailTriggered = false
 	self:UnregisterEvent("NAME_PLATE_UNIT_ADDED")
 	self:UnregisterEvent("NAME_PLATE_UNIT_REMOVED")
-	--self:UnregisterEvent("PLAYER_CONTROL_LOST")
 	self:SetStage(1)
 
 	local stageText = self:GetRename("stages", 1)
@@ -304,12 +302,6 @@ function mod:NAME_PLATE_UNIT_REMOVED(_, unit)
 		stage2BossNameplates[unit] = nil
 	end
 end
-
---function mod:PLAYER_CONTROL_LOST()
---	if self:GetStage() == 2 and not isPiercingWailTriggered and GetTime() - stage2StartTime > 2 then
---		self:PiercingWail()
---	end
---end
 
 local function resumePolledCast(castBarID, unit, now)
 	activeCast = {
@@ -609,7 +601,6 @@ function mod:PiercingWail() -- You win
 	isPiercingWailTriggered = true
 	self:UnregisterEvent("NAME_PLATE_UNIT_ADDED")
 	self:UnregisterEvent("NAME_PLATE_UNIT_REMOVED")
-	--self:UnregisterEvent("PLAYER_CONTROL_LOST")
 	self:StopBar(self:GetRename("stages", 1))
 	self:CDBar(1287735, 9.7, self:GetRename(1287735))
 end
